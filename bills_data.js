@@ -10,7 +10,6 @@ window.addEventListener('DOMContentLoaded', function() {
   state.addressResult = null;
   state.syncStatusMsg = '';
   state.congressFilter = state.congressFilter || 'CURRENT';
-  state.relevanceFilter = state.relevanceFilter || 'TAIWAN';
   state.legGradeFilter = state.legGradeFilter || 'ALL';
   state.supportFilter = state.supportFilter === 'BIPARTISAN' ? 'ALL' : (state.supportFilter || 'ALL');
   state.initialLoading = true;
@@ -140,20 +139,6 @@ window.addEventListener('DOMContentLoaded', function() {
       .replace(/\s+/g, ' ')
       .trim()
       .toLowerCase();
-  }
-
-  function classifyRelevance(bill, latestCongress) {
-    if (bill.congress && latestCongress && bill.congress < latestCongress) {
-      return 'taiwan';
-    }
-    const text = `${bill.title || ''} ${bill.summary || ''}`.toLowerCase();
-    const UNRELATED_RE = /no chinese seafood|national pi day|pride month|flight 587|slaughter of dogs and cats|surrogacy|nicaragua|south africa|palestine|supporting ukraine|foreign pollution fee|noxious islamists|\bidb act\b|laken riley|women and girls in sports|born-alive abortion|officer safety act|american energy production/i;
-    if (UNRELATED_RE.test(text)) return 'unrelated';
-    const TAIWAN_DIRECT_RE = /\b(taiwan|taiwanese|taipei|formosa|porcupine|first island chain|six assurances|2758|taiwan strait|republic of china|stand with taiwan)\b|critical undersea infrastructure resilience/i;
-    if (TAIWAN_DIRECT_RE.test(text)) return 'taiwan';
-    const INDO_PACIFIC_RE = /\b(china|prc|chinese|ccp|indo-pacific|pacific partnership|blue pacific|south china sea|hong kong|jimmy lai|tibet|uyghur|gao zhisheng|subsea cables?|semiconductor sovereignty|national defense authorization|u\.s\.-japan|united states-japan)\b/i;
-    if (INDO_PACIFIC_RE.test(text)) return 'indo_pacific';
-    return 'unrelated';
   }
 
   function computeCongressMetadata(bills, selectedCongress) {
@@ -329,36 +314,7 @@ window.addEventListener('DOMContentLoaded', function() {
       }
     });
 
-    const latestCongress = bills.reduce((m, b) => Math.max(m, b.congress || 0), 0);
-    const byId = {};
-    bills.forEach(b => {
-      b.relevance = classifyRelevance(b, latestCongress);
-      byId[b.id] = b;
-    });
-    bills.forEach(b => {
-      const partner = b.companionId ? byId[b.companionId] : null;
-      if (!partner) return;
-      if (b.relevance === 'taiwan' && partner.relevance !== 'taiwan') {
-        partner.relevance = 'taiwan';
-      } else if (partner.relevance === 'taiwan' && b.relevance !== 'taiwan') {
-        b.relevance = 'taiwan';
-      } else if (b.relevance === 'indo_pacific' && partner.relevance === 'unrelated') {
-        partner.relevance = 'indo_pacific';
-      } else if (partner.relevance === 'indo_pacific' && b.relevance === 'unrelated') {
-        b.relevance = 'indo_pacific';
-      }
-    });
-
-    const filteredBills = bills.filter(b => b.relevance !== 'unrelated');
-    const keptIds = new Set(filteredBills.map(b => b.id));
-    filteredBills.forEach(b => {
-      if (b.companionId && !keptIds.has(b.companionId)) {
-        b.companionId = null;
-        b.companionBill = null;
-      }
-    });
-
-    return filteredBills;
+    return bills;
   }
 
   function parseSupportTrackerMembers(rows) {
@@ -588,21 +544,13 @@ window.addEventListener('DOMContentLoaded', function() {
     }
   };
 
-  function getCongressOnlyBills() {
+  function getCongressScopedBills() {
     if (!state.data || !state.data.bills) return [];
     const meta = computeCongressMetadata(state.data.bills, state.congressFilter);
     if (state.congressFilter === 'ALL') return state.data.bills;
     const hasCongressField = state.data.bills.some(b => typeof b.congress === 'number');
     if (!hasCongressField) return state.data.bills;
     return state.data.bills.filter(b => b.congress === meta.activeCongress);
-  }
-
-  function getCongressScopedBills() {
-    const congBills = getCongressOnlyBills();
-    if (state.relevanceFilter === 'TAIWAN') {
-      return congBills.filter(b => !b.relevance || b.relevance === 'taiwan');
-    }
-    return congBills;
   }
 
   window.getFilteredBills = function() {
@@ -912,7 +860,7 @@ window.addEventListener('DOMContentLoaded', function() {
             <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
               <div class="flex items-center gap-2">
                 <span class="px-2.5 py-0.5 rounded-md text-xs font-bold ${b.chamber === 'Senate' ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' : 'bg-blue-500/20 text-blue-300 border border-blue-500/30'}">${escapeHtml(state.congressFilter === 'ALL' ? b.billNumber : b.shortNumber)}</span>
-                <span class="px-2.5 py-0.5 rounded text-[11px] font-medium border ${STAGE_BADGES[b.stage.key]}">${escapeHtml(b.stage.label)}</span>
+                <span class="px-2 py-0.5 rounded text-[11px] font-medium border ${STAGE_BADGES[b.stage.key]}">${escapeHtml(b.stage.label)}</span>
               </div>
               <div class="flex items-center gap-1.5">
                 ${b.companionBill ? `<span onclick="event.stopPropagation(); openBillModal('${escapeJsArg(compTarget)}')" class="px-2 py-0.5 rounded text-[11px] bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 hover:bg-indigo-500/30" title="Click to view companion bill">⇄ ${escapeHtml(b.companionBill)}</span>` : ''}
@@ -1396,9 +1344,9 @@ window.addEventListener('DOMContentLoaded', function() {
         <div>
           <div class="flex flex-wrap items-center gap-2 mb-1.5">
             <span class="px-2.5 py-0.5 rounded-md text-xs font-bold bg-blue-600 text-white">${escapeHtml(bill.billNumber)}</span>
-            <span class="px-2.5 py-0.5 rounded text-xs font-medium border ${STAGE_BADGES[bill.stage.key]}">${escapeHtml(bill.stage.label)}</span>
-            <span class="px-2.5 py-0.5 rounded text-xs bg-slate-700/80 text-slate-300">${escapeHtml(bill.theme)}</span>
-            ${(bill.houseRollCall || bill.senateRollCall) ? `<span class="px-2.5 py-0.5 rounded text-xs bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Recorded Roll Call Vote</span>` : ''}
+            <span class="px-2 py-0.5 rounded text-xs font-medium border ${STAGE_BADGES[bill.stage.key]}">${escapeHtml(bill.stage.label)}</span>
+            <span class="px-2 py-0.5 rounded text-xs bg-slate-700/80 text-slate-300">${escapeHtml(bill.theme)}</span>
+            ${(bill.houseRollCall || bill.senateRollCall) ? `<span class="px-2 py-0.5 rounded text-xs bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Recorded Roll Call Vote</span>` : ''}
           </div>
           <h2 class="text-lg font-bold text-white leading-snug">${escapeHtml(bill.title)}</h2>
         </div>
@@ -1611,12 +1559,8 @@ window.addEventListener('DOMContentLoaded', function() {
       return;
     }
 
-    const congressOnlyBills = getCongressOnlyBills();
-    const taiwanDirectCount = congressOnlyBills.filter(b => !b.relevance || b.relevance === 'taiwan').length;
-    const allRelevantCount = congressOnlyBills.length;
     const scopedBills = getCongressScopedBills();
     const meta = computeCongressMetadata(d.bills, state.congressFilter);
-    const scopedMeta = computeCongressMetadata(scopedBills, state.congressFilter);
     document.title = `${meta.congressOrd} Congressional Taiwan Support Tracker`;
 
     const senateCount = scopedBills.filter(b => b.chamber === 'Senate').length;
@@ -1682,7 +1626,7 @@ window.addEventListener('DOMContentLoaded', function() {
           <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
             <div class="text-xs text-slate-400">Enacted / Advanced</div>
             <div class="text-2xl font-extrabold text-emerald-400 mt-0.5">${enactedCount} Law <span class="text-sm font-normal text-sky-400">+ ${passedFirst} Passed 1st</span></div>
-            <div class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(scopedMeta.enactedSubtitle)}</div>
+            <div class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(meta.enactedSubtitle)}</div>
           </div>
           <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
             <div class="text-xs text-slate-400">Taiwan Caucus</div>
@@ -1702,31 +1646,18 @@ window.addEventListener('DOMContentLoaded', function() {
         </div>
       </div>
 
-      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
-        <div class="flex flex-wrap items-center gap-2">
-          ${[
-            { id: 'explorer', label: `Bill Explorer (${scopedBills.length})` },
-            { id: 'companions', label: `Bicameral Companion Pairs (${companionPairs})` },
-            { id: 'legislators', label: `Legislator Scorecard & Lookup (${d.totalLegislators})` },
-            { id: 'dashboard', label: 'Analytics & Pipeline Dashboard' }
-          ].map(t => `
-            <button
-              onclick="state.activeTab = '${t.id}'; render();"
-              class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition ${state.activeTab === t.id ? 'bg-blue-600 text-white shadow' : 'bg-slate-900 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800'}"
-            >${escapeHtml(t.label)}</button>
-          `).join('')}
-        </div>
-
-        <div class="inline-flex items-center p-1 rounded-xl bg-slate-900 border border-slate-800 text-xs">
+      <div class="flex flex-wrap items-center gap-2 border-b border-slate-800 pb-3">
+        ${[
+          { id: 'explorer', label: `Bill Explorer (${scopedBills.length})` },
+          { id: 'companions', label: `Bicameral Companion Pairs (${companionPairs})` },
+          { id: 'legislators', label: `Legislator Scorecard & Lookup (${d.totalLegislators})` },
+          { id: 'dashboard', label: 'Analytics & Pipeline Dashboard' }
+        ].map(t => `
           <button
-            onclick="state.relevanceFilter = 'TAIWAN'; state.themeFilter = 'ALL'; render();"
-            class="px-3 py-1.5 rounded-lg font-medium transition ${state.relevanceFilter === 'TAIWAN' ? 'bg-emerald-600 text-white shadow' : 'text-slate-400 hover:text-white'}"
-          >Taiwan Direct (${taiwanDirectCount})</button>
-          <button
-            onclick="state.relevanceFilter = 'ALL_RELEVANT'; state.themeFilter = 'ALL'; render();"
-            class="px-3 py-1.5 rounded-lg font-medium transition ${state.relevanceFilter === 'ALL_RELEVANT' ? 'bg-blue-600 text-white shadow' : 'text-slate-400 hover:text-white'}"
-          >Taiwan + Indo-Pacific / PRC (${allRelevantCount})</button>
-        </div>
+            onclick="state.activeTab = '${t.id}'; render();"
+            class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition ${state.activeTab === t.id ? 'bg-blue-600 text-white shadow' : 'bg-slate-900 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800'}"
+          >${escapeHtml(t.label)}</button>
+        `).join('')}
       </div>
 
       <div>
