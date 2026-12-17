@@ -100,7 +100,6 @@ window.addEventListener('DOMContentLoaded', function() {
       district
     };
   }
-
   function classifyStage(action, title) {
     const a = String(action || '');
     const t = String(title || '');
@@ -147,7 +146,7 @@ window.addEventListener('DOMContentLoaded', function() {
   }
 
   function escapeRegex(s) {
-    return String(s || '').replace(/[.*+?^${}()|\[\]\\]/g, '\\$&');
+    return String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
 
   function normNameStr(s) {
@@ -206,7 +205,7 @@ window.addEventListener('DOMContentLoaded', function() {
     const lastNorm = normNameStr(commaParts[0] || '');
     const firstNorm = normNameStr(commaParts.slice(1).join(' '));
     if (!lastNorm) return null;
-    const lastRe = new RegExp(`(?:^|\s|-)${escapeRegex(lastNorm)}$`);
+    const lastRe = new RegExp(`(?:^|\\s|-)${escapeRegex(lastNorm)}$`);
     const candidates = legList.filter(l => {
       if (l.state !== member.state || l.chamber !== member.chamber) return false;
       if (member.party && member.party !== 'U' && l.party !== member.party) return false;
@@ -224,7 +223,6 @@ window.addEventListener('DOMContentLoaded', function() {
     if (candidates.length === 1 && !firstNorm) return candidates[0];
     return null;
   }
-
   function computeCongressMetadata(bills, selectedCongress) {
     const allCongresses = [...new Set(
       (bills || []).map(b => b.congress).filter(Boolean)
@@ -341,7 +339,6 @@ window.addEventListener('DOMContentLoaded', function() {
         companionId: null
       });
     });
-
     const byCongShort = {};
     bills.forEach(b => {
       byCongShort[`${b.congress}|${b.shortNumber.toUpperCase()}`] = b;
@@ -462,7 +459,6 @@ window.addEventListener('DOMContentLoaded', function() {
     });
     return legMap;
   }
-
   function linkSummaryCompanions(bills) {
     const byCongShort = {};
     bills.forEach(b => {
@@ -589,7 +585,6 @@ window.addEventListener('DOMContentLoaded', function() {
       document.body.appendChild(script);
     });
   }
-
   async function ensureSummariesForCongress(congressNum) {
     if (!congressNum || !state.data || !state.data.billsById) return;
     if (loadedSummaryCongresses.has(congressNum) || loadingSummaryCongresses.has(congressNum)) return;
@@ -668,7 +663,6 @@ window.addEventListener('DOMContentLoaded', function() {
       }
     }
   };
-
   window.onCongressFilterChange = function(val) {
     state.congressFilter = val;
     state.billsDisplayLimit = 60;
@@ -766,7 +760,7 @@ window.addEventListener('DOMContentLoaded', function() {
       }
       return true;
     });
-  }
+  };
 
   function findHouseRepForDistrict(legislators, stCode, dist) {
     const active = legislators.filter(l => l.state === stCode && l.chamber === 'House' && !isFormerLawmaker(l));
@@ -823,7 +817,6 @@ window.addEventListener('DOMContentLoaded', function() {
         return;
       }
     }
-
     state.addressLoading = true;
     state.addressError = '';
     render();
@@ -979,7 +972,6 @@ window.addEventListener('DOMContentLoaded', function() {
       </div>
     `;
   };
-
   window.renderBillCards = function(bills) {
     if (!bills || bills.length === 0) {
       return `<div class="col-span-2 text-center py-12 bg-slate-900/50 border border-slate-800 rounded-xl text-slate-400">No bills match your current filters.</div>`;
@@ -998,7 +990,7 @@ window.addEventListener('DOMContentLoaded', function() {
             <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
               <div class="flex items-center gap-2">
                 <span class="px-2.5 py-0.5 rounded-md text-xs font-bold ${b.chamber === 'Senate' ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' : 'bg-blue-500/20 text-blue-300 border border-blue-500/30'}">${escapeHtml(state.congressFilter === 'ALL' ? b.billNumber : b.shortNumber)}</span>
-                <span class="px-2 py-0.5 rounded text-[11px] font-medium border ${STAGE_BADGES[b.stage.key]}">${escapeHtml(b.stage.label)}</span>
+                <span class="px-2.5 py-0.5 rounded text-[11px] font-medium border ${STAGE_BADGES[b.stage.key]}">${escapeHtml(b.stage.label)}</span>
               </div>
               <div class="flex items-center gap-1.5">
                 ${b.companionBill ? `<span onclick="event.stopPropagation(); openBillModal('${escapeJsArg(compTarget)}')" class="px-2 py-0.5 rounded text-[11px] bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 hover:bg-indigo-500/30" title="Click to view companion bill">⇄ ${escapeHtml(b.companionBill)}</span>` : ''}
@@ -1137,7 +1129,6 @@ window.addEventListener('DOMContentLoaded', function() {
     const container = document.getElementById('bills-results-container');
     if (container) container.innerHTML = renderBillCards(getFilteredBills());
   };
-
   window.renderCompanionsTab = function() {
     const scoped = getCongressScopedBills();
     const seen = new Set();
@@ -1268,7 +1259,6 @@ window.addEventListener('DOMContentLoaded', function() {
       </div>
     `;
   };
-
   window.renderLegislatorsTab = function() {
     const legs = getFilteredLegislators();
     const states = ['ALL', ...new Set(state.data.legislators.map(l => l.state).filter(Boolean).sort())];
@@ -1361,7 +1351,6 @@ window.addEventListener('DOMContentLoaded', function() {
       badge.textContent = `Showing ${legs.length} of ${state.data.totalLegislators} lawmakers`;
     }
   };
-
   window.renderDashboardTab = function() {
     const bills = getCongressScopedBills();
     const stages = [
@@ -1471,138 +1460,7 @@ window.addEventListener('DOMContentLoaded', function() {
       </div>
     `;
   };
-
-  const origCloseModal = window.closeModal;
-  window.closeModal = function() {
-    state.openModalBillId = null;
-    if (typeof origCloseModal === 'function') {
-      origCloseModal();
-    } else {
-      const m = document.getElementById('modal-backdrop');
-      if (m) m.classList.add('hidden');
-    }
-  };
-
-  window.openBillModal = function(billKey) {
-    if (!state.data) return;
-    const bill = (state.data.billsById && state.data.billsById[billKey]) ||
-      state.data.bills.find(b => b.id === billKey || b.shortNumber === billKey);
-    if (!bill) return;
-    state.openModalBillId = bill.id;
-    if (!bill.summaryLoaded && bill.congress) {
-      ensureSummariesForCongress(bill.congress);
-    }
-    const companion = (bill.companionId || bill.companionBill)
-      ? state.data.bills.find(b => b.id === bill.companionId || (b.congress === bill.congress && b.shortNumber === bill.companionBill))
-      : null;
-    const modal = document.getElementById('modal-backdrop');
-    const content = document.getElementById('modal-content');
-    const modalSummary = bill.summary || (bill.summaryLoaded ? 'No CRS summary available.' : 'Loading full CRS summary...');
-
-    const steps = [
-      { step: 1, label: 'Introduced & In Committee' },
-      { step: 2, label: 'Committee Reported / Calendar' },
-      { step: 3, label: 'Passed 1st Chamber / Desk' },
-      { step: 4, label: 'Enacted (Public Law)' }
-    ];
-
-    content.innerHTML = `
-      <div class="px-6 py-4 bg-slate-800/80 border-b border-slate-700 flex items-start justify-between gap-4">
-        <div>
-          <div class="flex flex-wrap items-center gap-2 mb-1.5">
-            <span class="px-2.5 py-0.5 rounded-md text-xs font-bold bg-blue-600 text-white">${escapeHtml(bill.billNumber)}</span>
-            <span class="px-2 py-0.5 rounded text-xs font-medium border ${STAGE_BADGES[bill.stage.key]}">${escapeHtml(bill.stage.label)}</span>
-            <span class="px-2 py-0.5 rounded text-xs bg-slate-700/80 text-slate-300">${escapeHtml(bill.theme)}</span>
-            ${(bill.houseRollCall || bill.senateRollCall) ? `<span class="px-2 py-0.5 rounded text-xs bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Recorded Roll Call Vote</span>` : ''}
-          </div>
-          <h2 class="text-lg font-bold text-white leading-snug">${escapeHtml(bill.title)}</h2>
-        </div>
-        <button onclick="closeModal()" class="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-700/60 transition">✕</button>
-      </div>
-
-      <div class="p-6 overflow-y-auto custom-scroll space-y-5 text-sm">
-        <div class="bg-slate-800/50 border border-slate-700/70 rounded-lg p-4">
-          <div class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">Legislative Progress Pipeline</div>
-          <div class="grid grid-cols-4 gap-2">
-            ${steps.map(s => {
-              const active = bill.stage.step >= s.step;
-              const current = bill.stage.step === s.step;
-              return `
-                <div class="flex flex-col">
-                  <div class="h-2 rounded-full mb-2 ${active ? (bill.stage.step === 4 ? 'bg-emerald-500' : 'bg-blue-500') : 'bg-slate-700'}"></div>
-                  <span class="text-xs ${current ? 'text-white font-semibold' : (active ? 'text-slate-300' : 'text-slate-500')}">${s.step}. ${escapeHtml(s.label)}</span>
-                </div>
-              `;
-            }).join('')}
-          </div>
-          <div class="mt-3 pt-3 border-t border-slate-700/60 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
-            <div><span class="text-slate-400">Latest Action${bill.latestActionDate ? ` (${escapeHtml(bill.latestActionDate)})` : ''}:</span> ${escapeHtml(bill.latestAction)}</div>
-            <div class="font-mono text-slate-400">${bill.dateIntroduced ? `Introduced: ${escapeHtml(bill.dateIntroduced)} · ` : ''}${bill.daysPending > 0 ? `${bill.daysPending} days pending` : `${escapeHtml(bill.congressOrd || '')} Congress`}</div>
-          </div>
-        </div>
-
-        <div>
-          <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">Summary & Policy Impact</h3>
-          <p class="text-slate-200 leading-relaxed bg-slate-800/30 border border-slate-800 rounded-lg p-3.5">${escapeHtml(modalSummary)}</p>
-        </div>
-
-        ${companion ? `
-          <div class="bg-indigo-950/30 border border-indigo-500/30 rounded-lg p-3.5 flex items-center justify-between gap-4">
-            <div>
-              <div class="text-xs font-semibold text-indigo-300 uppercase tracking-wider">Bicameral Companion Bill (${escapeHtml(companion.chamber)})</div>
-              <div class="text-sm font-semibold text-white mt-0.5">${escapeHtml(companion.billNumber)} — ${escapeHtml(companion.title)}</div>
-              <div class="text-xs text-slate-400 mt-0.5">Sponsor: ${escapeHtml(companion.sponsor ? companion.sponsor.displayName : 'N/A')} · ${companion.cosponsorCount} cosponsors · Stage: ${escapeHtml(companion.stage.label)}</div>
-            </div>
-            <button onclick="openBillModal('${escapeJsArg(companion.id)}')" class="shrink-0 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition">
-              Inspect ${escapeHtml(companion.shortNumber)} →
-            </button>
-          </div>
-        ` : ''}
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div class="bg-slate-800/40 border border-slate-700/60 rounded-lg p-3.5">
-            <div class="text-xs text-slate-400 uppercase font-semibold mb-1.5">Primary Sponsor</div>
-            ${bill.sponsor && bill.sponsor.id ? `
-              <div class="flex items-center justify-between gap-2">
-                <button onclick="openLegislatorModal('${escapeJsArg(bill.sponsor.id)}')" class="text-left font-semibold text-white hover:text-blue-400 transition">
-                  ${escapeHtml(bill.sponsor.displayName)}
-                </button>
-                ${partyBadge(bill.sponsor.party, bill.sponsor.state, bill.sponsor.district)}
-              </div>
-            ` : (bill.sponsor ? `
-              <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2">
-                  <span class="font-semibold text-slate-200">${escapeHtml(bill.sponsor.displayName)}</span>
-                  <span class="px-1.5 py-0.5 rounded text-[10px] bg-slate-700 text-slate-300">Former</span>
-                </div>
-                ${partyBadge(bill.sponsor.party, bill.sponsor.state, bill.sponsor.district)}
-              </div>
-            ` : `<span class="text-slate-400 text-xs">Historical benchmark bill (${escapeHtml(bill.congressOrd || '')} Congress)</span>`)}
-          </div>
-
-          <div class="bg-slate-800/40 border border-slate-700/60 rounded-lg p-3.5">
-            <div class="text-xs text-slate-400 uppercase font-semibold mb-1.5">Support & Roll Call Votes</div>
-            <div class="flex flex-wrap items-center gap-2 text-xs">
-              <span class="px-2.5 py-1 rounded bg-slate-900 text-slate-200 font-semibold">${bill.cosponsorCount} Cosponsors</span>
-              ${bill.houseRollCall ? `<span class="px-2.5 py-1 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono">House Roll Call: ${escapeHtml(bill.houseRollCall)}</span>` : ''}
-              ${bill.senateRollCall ? `<span class="px-2.5 py-1 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-mono">Senate Roll Call: ${escapeHtml(bill.senateRollCall)}</span>` : ''}
-            </div>
-            <div class="text-[11px] text-slate-400 mt-1.5">View full cosponsor & roll call vote details on Congress.gov.</div>
-          </div>
-        </div>
-      </div>
-
-      <div class="px-6 py-3.5 bg-slate-800/90 border-t border-slate-700 flex flex-wrap items-center justify-between gap-3 text-xs">
-        <span class="text-slate-400">${bill.dateIntroduced ? `Introduced: ${escapeHtml(bill.dateIntroduced)}` : `${escapeHtml(bill.congressOrd || '')} Congress`}${bill.daysPending > 0 ? ` · ${bill.daysPending} days pending` : ''}</span>
-        <a href="${escapeHtml(bill.link)}" target="_blank" rel="noopener" class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition">
-          View on Congress.gov ↗
-        </a>
-      </div>
-    `;
-    modal.classList.remove('hidden');
-  };
-
-  window.openLegislatorModal = function(legId) {
+  const origCloseModal = window.closeModal;  window.openLegislatorModal = function(legId) {
     if (!state.data) return;
     const leg = state.data.legislators.find(l => l.id === legId);
     if (!leg) return;
@@ -1765,6 +1623,21 @@ window.addEventListener('DOMContentLoaded', function() {
     const gradeA = d.legislators.filter(l => l.grade === 'A').length;
     const gradeB = d.legislators.filter(l => l.grade === 'B').length;
 
+    const isAll = state.congressFilter === 'ALL';
+    const oldestC = meta.allCongresses.length ? meta.allCongresses[meta.allCongresses.length - 1] : meta.latestCongress;
+    const allYears = `${1789 + (oldestC - 1) * 2}–${1789 + (meta.latestCongress - 1) * 2 + 1}`;
+    const billsScopeShort = isAll && meta.allCongresses.length > 1
+      ? `${ordinalSuffix(oldestC)}–${ordinalSuffix(meta.latestCongress)}`
+      : meta.congressOrd;
+    const billsScopeYears = isAll && meta.allCongresses.length > 1
+      ? allYears
+      : congressYears(meta.activeCongress);
+    const currentCongOrd = ordinalSuffix(meta.latestCongress);
+    const congCounts = {};
+    d.bills.forEach(b => {
+      if (b.congress) congCounts[b.congress] = (congCounts[b.congress] || 0) + 1;
+    });
+
     app.innerHTML = `
       <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg">
         <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
@@ -1774,7 +1647,7 @@ window.addEventListener('DOMContentLoaded', function() {
                 <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
                 Live Legislative Tracker
               </span>
-              <span class="text-xs text-slate-400 font-mono">${escapeHtml(meta.congressBanner)}</span>
+              <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold font-mono bg-blue-500/15 text-blue-300 border border-blue-500/30">${escapeHtml(meta.congressBanner)}</span>
             </div>
             <h1 class="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">Congressional Taiwan Support Tracker</h1>
             <p class="text-xs sm:text-sm text-slate-400 mt-1">
@@ -1783,6 +1656,15 @@ window.addEventListener('DOMContentLoaded', function() {
           </div>
 
           <div class="flex flex-wrap items-center gap-2.5">
+            <select
+              onchange="onCongressFilterChange(this.value);"
+              aria-label="Filter tracked Congress"
+              class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-medium text-slate-200 focus:outline-none focus:border-blue-500"
+            >
+              <option value="CURRENT" ${state.congressFilter === 'CURRENT' ? 'selected' : ''}>Current: ${escapeHtml(currentCongOrd)} (${congressYears(meta.latestCongress)}) · ${congCounts[meta.latestCongress] || 0}</option>
+              <option value="ALL" ${state.congressFilter === 'ALL' ? 'selected' : ''}>All Congresses (${allYears}) · ${d.bills.length}</option>
+              ${meta.allCongresses.map(c => `<option value="${c}" ${String(state.congressFilter) === String(c) ? 'selected' : ''}>${ordinalSuffix(c)} (${congressYears(c)}) · ${congCounts[c] || 0}</option>`).join('')}
+            </select>
             <button
               onclick="exportFilteredCsv()"
               class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium transition"
@@ -1791,31 +1673,35 @@ window.addEventListener('DOMContentLoaded', function() {
             </button>
           </div>
         </div>
+
         <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 mt-5 pt-5 border-t border-slate-800">
           <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
-            <div class="text-xs text-slate-400">Tracked Bills</div>
+            <div class="flex items-center justify-between gap-1 text-xs text-slate-400">
+              <span>${escapeHtml(billsScopeShort)} Congress Bills</span>
+              <span class="text-[10px] font-mono text-slate-500">${escapeHtml(billsScopeYears)}</span>
+            </div>
             <div class="text-2xl font-extrabold text-white mt-0.5">${scopedBills.length}</div>
-            <div class="text-[11px] text-slate-500 mt-0.5">${senateCount} Senate · ${houseCount} House</div>
+            <div class="text-[11px] text-slate-500 mt-0.5">${senateCount} Senate · ${houseCount} House${!isAll && d.totalBills > scopedBills.length ? ` · ${d.totalBills} archive` : ''}</div>
           </div>
           <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
-            <div class="text-xs text-slate-400">Enacted / Advanced</div>
-            <div class="text-2xl font-extrabold text-emerald-400 mt-0.5">${enactedCount} Law <span class="text-sm font-normal text-sky-400">+ ${passedFirst} Passed 1st</span></div>
+            <div class="text-xs text-slate-400">${escapeHtml(billsScopeShort)} Enacted & Passed</div>
+            <div class="text-2xl font-extrabold text-emerald-400 mt-0.5">${enactedCount} ${enactedCount === 1 ? 'Law' : 'Laws'} <span class="text-sm font-normal text-sky-400">+ ${passedFirst} Passed 1st</span></div>
             <div class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(meta.enactedSubtitle)}</div>
           </div>
           <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
-            <div class="text-xs text-slate-400">Taiwan Caucus</div>
+            <div class="text-xs text-slate-400">${escapeHtml(currentCongOrd)} Taiwan Caucus</div>
             <div class="text-2xl font-extrabold text-purple-400 mt-0.5">${caucusTotal} <span class="text-sm font-normal text-slate-400">(${caucusPct}%)</span></div>
-            <div class="text-[11px] text-slate-500 mt-0.5">${caucusCoChairs} Co-Chairs · ${caucusMembers} Members</div>
+            <div class="text-[11px] text-slate-500 mt-0.5">${caucusCoChairs} Co-Chairs · ${caucusMembers} Members (sitting)</div>
           </div>
           <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
-            <div class="text-xs text-slate-400">Companion Bill Pairs</div>
+            <div class="text-xs text-slate-400">${escapeHtml(billsScopeShort)} Companion Pairs</div>
             <div class="text-2xl font-extrabold text-indigo-400 mt-0.5">${companionPairs} <span class="text-sm font-normal text-slate-400">pairs</span></div>
-            <div class="text-[11px] text-slate-500 mt-0.5">${companionPairs * 2} bicameral linked bills</div>
+            <div class="text-[11px] text-slate-500 mt-0.5">${companionPairs * 2} matched Senate & House bills</div>
           </div>
           <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3 col-span-2 sm:col-span-1">
-            <div class="text-xs text-slate-400">Congress Roster</div>
+            <div class="text-xs text-slate-400">${escapeHtml(currentCongOrd)} Sitting Roster</div>
             <div class="text-2xl font-extrabold text-blue-400 mt-0.5">${d.totalLegislators} <span class="text-xs font-normal text-slate-400">(${d.activeLegislatorsCount || 0} active)</span></div>
-            <div class="text-[11px] text-slate-500 mt-0.5">${gradeA} Grade A · ${gradeB} Grade B</div>
+            <div class="text-[11px] text-slate-500 mt-0.5">${gradeA} Grade A · ${gradeB} Grade B (all-time score)</div>
           </div>
         </div>
       </div>
