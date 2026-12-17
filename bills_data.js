@@ -12,7 +12,12 @@ window.addEventListener('DOMContentLoaded', function() {
   state.congressFilter = state.congressFilter || 'CURRENT';
   state.legGradeFilter = state.legGradeFilter || 'ALL';
   state.supportFilter = state.supportFilter === 'BIPARTISAN' ? 'ALL' : (state.supportFilter || 'ALL');
+  state.billsDisplayLimit = state.billsDisplayLimit || 60;
+  state.openModalBillId = null;
   state.initialLoading = true;
+
+  const loadedSummaryCongresses = new Set();
+  const loadingSummaryCongresses = new Set();
 
   const FIPS_TO_STATE = {
     '01':'AL','02':'AK','04':'AZ','05':'AR','06':'CA','08':'CO','09':'CT','10':'DE','11':'DC','12':'FL',
@@ -141,6 +146,85 @@ window.addEventListener('DOMContentLoaded', function() {
       .toLowerCase();
   }
 
+  function escapeRegex(s) {
+    return String(s || '').replace(/[.*+?^${}()|\[\]\\]/g, '\\$&');
+  }
+
+  function normNameStr(s) {
+    return String(s || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/"[^"]*"/g, ' ')
+      .replace(/\b(jr|sr|ii|iii|iv)\.?\b/gi, ' ')
+      .replace(/[^a-zA-Z\s-]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toLowerCase();
+  }
+
+  const NICK_GROUPS = [
+    ['chuck', 'charles'], ['bob', 'bobby', 'rob', 'robert'], ['jim', 'jimmy', 'james'],
+    ['bill', 'billy', 'will', 'william'], ['ted', 'ed', 'eddie', 'edward'],
+    ['mike', 'michael'], ['tom', 'tommy', 'thomas'], ['dan', 'danny', 'daniel'],
+    ['joe', 'joey', 'joseph'], ['rick', 'dick', 'rich', 'richard'], ['steve', 'steven', 'stephen'],
+    ['dave', 'david'], ['andy', 'andrew'], ['jeff', 'jeffrey'], ['brad', 'bradley'],
+    ['matt', 'matthew'], ['pat', 'patrick'], ['sam', 'samuel'], ['tony', 'anthony'],
+    ['nick', 'nicholas'], ['gabe', 'gabriel'], ['debbie', 'deb', 'deborah'],
+    ['gerry', 'gerald'], ['pete', 'peter'], ['chris', 'christopher'], ['greg', 'gregory'],
+    ['ben', 'benjamin'], ['tim', 'timothy'], ['al', 'albert', 'alexander', 'alan', 'alfred'],
+    ['hal', 'harold'], ['jack', 'john', 'johnny'], ['randy', 'randall', 'randolph'],
+    ['buddy', 'earl'], ['chip', 'charles'], ['buddy', 'carter'], ['don', 'donald'],
+    ['ron', 'ronald'], ['ken', 'kenneth'], ['larry', 'lawrence'], ['ray', 'raymond'],
+    ['gus', 'constantine'], ['hank', 'henry'], ['phil', 'philip'], ['alex', 'alexander'],
+    ['suzie', 'susan', 'suzan'], ['maggy', 'margaret'], ['kathy', 'kathleen', 'katherine']
+  ];
+
+  function firstTokensCompatible(mFirst, legFirstTokens) {
+    if (!mFirst) return true;
+    const mParts = mFirst.split(/\s+/).filter(Boolean);
+    if (mParts.length === 0) return true;
+    const primary = mParts[0];
+    const legClean = legFirstTokens.filter(Boolean);
+    for (const lt of legClean) {
+      if (lt === primary) return true;
+      if (primary.length >= 3 && lt.length >= 3 && (lt.startsWith(primary) || primary.startsWith(lt))) {
+        return true;
+      }
+      if (NICK_GROUPS.some(g => g.includes(primary) && g.includes(lt))) return true;
+    }
+    if (primary.length === 1 && mParts.length > 1) {
+      const mid = mParts[1];
+      if (legClean.some(lt => lt === mid || (mid.length >= 3 && lt.startsWith(mid)))) return true;
+    }
+    if (primary.length === 1 && legClean.some(lt => lt.startsWith(primary))) return true;
+    return false;
+  }
+
+  function findSittingLawmaker(member, legList) {
+    if (!member || !member.name) return null;
+    const commaParts = member.name.split(',');
+    const lastNorm = normNameStr(commaParts[0] || '');
+    const firstNorm = normNameStr(commaParts.slice(1).join(' '));
+    if (!lastNorm) return null;
+    const lastRe = new RegExp(`(?:^|\s|-)${escapeRegex(lastNorm)}$`);
+    const candidates = legList.filter(l => {
+      if (l.state !== member.state || l.chamber !== member.chamber) return false;
+      if (member.party && member.party !== 'U' && l.party !== member.party) return false;
+      const lNorm = normNameStr(l.name);
+      return lastRe.test(lNorm);
+    });
+    if (candidates.length === 0) return null;
+    const matched = candidates.find(l => {
+      const lNorm = normNameStr(l.name);
+      const withoutLast = lNorm.replace(lastRe, '').trim();
+      const legTokens = withoutLast.split(/[\s-]+/).filter(Boolean);
+      return firstTokensCompatible(firstNorm, legTokens);
+    });
+    if (matched) return matched;
+    if (candidates.length === 1 && !firstNorm) return candidates[0];
+    return null;
+  }
+
   function computeCongressMetadata(bills, selectedCongress) {
     const allCongresses = [...new Set(
       (bills || []).map(b => b.congress).filter(Boolean)
@@ -186,6 +270,8 @@ window.addEventListener('DOMContentLoaded', function() {
   }
 
   function parseSupportTrackerBills(rows) {
+    const header = rows && rows[0] ? rows[0].map(h => String(h || '').trim()) : [];
+    const hasSummary = header.some(h => /^summary$/i.test(h)) || header.length >= 14;
     const bills = [];
     rows.forEach((r, idx) => {
       if (!r) return;
@@ -210,11 +296,14 @@ window.addEventListener('DOMContentLoaded', function() {
       const cosponsorCount = parseInt(String(r[9] || '0').replace(/[^\d-]/g, ''), 10) || 0;
       const dateIntroduced = String(r[10] || '').trim();
       const daysPending = parseInt(String(r[11] || '0').replace(/[^\d-]/g, ''), 10) || 0;
-      const summaryRaw = String(r[12] || '').trim();
-      const summary = summaryRaw || (latestAction === 'Synced'
-        ? `Historical milestone measure from the ${ord} U.S. Congress tracked for legislative voting & support scoring.`
-        : 'Direct statutory text matched; pending CRS summary publication.');
-      let link = String(r[13] || '').trim();
+      const summaryRaw = hasSummary ? String(r[12] || '').trim() : '';
+      const summaryLoaded = hasSummary;
+      const summary = hasSummary
+        ? (summaryRaw || (latestAction === 'Synced'
+            ? `Historical milestone measure from the ${ord} U.S. Congress tracked for legislative voting & support scoring.`
+            : 'Direct statutory text matched; pending CRS summary publication.'))
+        : '';
+      let link = String((hasSummary ? r[13] : r[12]) || '').trim();
       const slug = TYPE_SLUG[typeLower] || 'bill';
       if (!link) {
         link = `https://www.congress.gov/bill/${ord}-congress/${slug}/${numRaw}`;
@@ -235,6 +324,7 @@ window.addEventListener('DOMContentLoaded', function() {
         title,
         cleanTitle: title.replace(/\s*\((?:House|Senate)(?:\s+Companion)?\)\s*$/i, '').trim(),
         summary,
+        summaryLoaded,
         latestAction,
         latestActionDate,
         houseRollCall,
@@ -373,61 +463,45 @@ window.addEventListener('DOMContentLoaded', function() {
     return legMap;
   }
 
-  function rebuildSupportTrackerDataset(billsRows, trackerRows) {
-    const bills = parseSupportTrackerBills(billsRows || []);
-    const legMap = parseSupportTrackerMembers(trackerRows || []);
-    const meta = computeCongressMetadata(bills, state.congressFilter);
-    const activeOrd = ordinalSuffix(meta.latestCongress);
-
-    function findOrCreateLeg(member) {
-      if (!member) return null;
-      if (legMap[member.id]) return legMap[member.id];
-      const lastPart = (member.name.split(',')[0] || '').trim().toLowerCase();
-      const firstPart = ((member.name.split(',')[1] || '').trim().split(/\s+/)[0] || '').toLowerCase();
-      const all = Object.values(legMap);
-      let found = all.find(l => l.state === member.state && l.chamber === member.chamber && l.name.toLowerCase().includes(lastPart));
-      if (found) return found;
-      if (member.chamber === 'House' && member.district) {
-        found = all.find(l =>
-          l.state === member.state &&
-          l.chamber === 'House' &&
-          (l.district === member.district || (member.district === 'At Large' && String(l.district) === '1')) &&
-          (l.name.toLowerCase().includes(lastPart) || (firstPart && l.name.toLowerCase().includes(firstPart)))
-        );
-        if (found) return found;
+  function linkSummaryCompanions(bills) {
+    const byCongShort = {};
+    bills.forEach(b => {
+      byCongShort[`${b.congress}|${b.shortNumber.toUpperCase()}`] = b;
+    });
+    bills.forEach(b => {
+      const m = (b.summary || '').match(/companion to ((?:S\.|H\.R\.|S\.Res\.|H\.Res\.|H\.Con\.Res\.|S\.Con\.Res\.)\s*\d+)/i);
+      if (m) {
+        const key = `${b.congress}|${m[1].replace(/\s+/g, ' ').trim().toUpperCase()}`;
+        const other = byCongShort[key];
+        if (other && other.id !== b.id && other.chamber !== b.chamber) {
+          b.companionBill = other.shortNumber;
+          b.companionId = other.id;
+          other.companionBill = b.shortNumber;
+          other.companionId = b.id;
+        }
       }
-      const cleanFull = member.name.includes(',')
-        ? member.name.split(',').reverse().map(s => s.trim()).join(' ')
-        : member.name;
-      legMap[member.id] = {
-        id: member.id,
-        name: cleanFull,
-        displayName: `${member.role} ${cleanFull}`,
-        role: member.role,
-        chamber: member.chamber,
-        party: member.party,
-        state: member.state,
-        district: member.district,
-        yearsInOffice: 0,
-        caucusStatus: `Former / ${activeOrd}`,
-        grade: 'N/A',
-        rawScore: 0,
-        annualizedScore: 0,
-        yeaVotes: 0,
-        nayVotes: 0,
-        sponsoredCount: 0,
-        cosponsoredCount: 0,
-        totalInvolvement: 0,
-        sponsoredBills: [],
-        cosponsoredBills: [],
-        isSynthetic: true
-      };
-      return legMap[member.id];
-    }
+    });
+  }
+
+  function rebuildSupportTrackerDataset(billsRows, trackerRows, prevById) {
+    const bills = parseSupportTrackerBills(billsRows || []);
+    const billsById = {};
+    bills.forEach(b => {
+      if (!b.summaryLoaded && prevById && prevById[b.id] && prevById[b.id].summaryLoaded) {
+        b.summary = prevById[b.id].summary;
+        b.summaryLoaded = true;
+        b.theme = classifyTheme(b.title, b.summary);
+      }
+      billsById[b.id] = b;
+    });
+    linkSummaryCompanions(bills);
+
+    const legMap = parseSupportTrackerMembers(trackerRows || []);
+    const legList = Object.values(legMap);
 
     bills.forEach(b => {
       if (!b.sponsor) return;
-      const leg = findOrCreateLeg(b.sponsor);
+      const leg = findSittingLawmaker(b.sponsor, legList);
       if (leg) {
         b.sponsor.id = leg.id;
         b.sponsor.displayName = leg.displayName;
@@ -439,14 +513,13 @@ window.addEventListener('DOMContentLoaded', function() {
             congress: b.congress
           });
         }
-        if (leg.isSynthetic) {
-          leg.sponsoredCount = leg.sponsoredBills.length;
-          leg.totalInvolvement = leg.sponsoredCount;
-        }
+      } else {
+        b.sponsor.id = null;
+        b.sponsor.isFormer = true;
       }
     });
 
-    const legislators = Object.values(legMap).sort((a, b) =>
+    const legislators = legList.sort((a, b) =>
       (b.annualizedScore - a.annualizedScore) ||
       (b.rawScore - a.rawScore) ||
       (b.totalInvolvement - a.totalInvolvement) ||
@@ -458,6 +531,7 @@ window.addEventListener('DOMContentLoaded', function() {
       spreadsheetId: TRACKER_SHEET_ID,
       spreadsheetUrl: `https://docs.google.com/spreadsheets/d/${TRACKER_SHEET_ID}/edit`,
       bills,
+      billsById,
       legislators,
       totalBills: bills.length,
       totalLegislators: legislators.length,
@@ -465,7 +539,7 @@ window.addEventListener('DOMContentLoaded', function() {
     };
   }
 
-  function fetchGvizSheet(spreadsheetId, sheetName) {
+  function fetchGvizSheet(spreadsheetId, sheetName, tqQuery) {
     return new Promise((resolve, reject) => {
       const cbName = '__gvizCb_' + Date.now() + '_' + Math.floor(Math.random() * 100000);
       const script = document.createElement('script');
@@ -475,7 +549,7 @@ window.addEventListener('DOMContentLoaded', function() {
           if (script.parentNode) script.parentNode.removeChild(script);
           reject(new Error('Google Sheet request timed out.'));
         }
-      }, 10000);
+      }, 25000);
 
       window[cbName] = function(resp) {
         clearTimeout(timer);
@@ -510,18 +584,60 @@ window.addEventListener('DOMContentLoaded', function() {
 
       const tqx = `responseHandler:${cbName}`;
       const sheetParam = sheetName ? `&sheet=${encodeURIComponent(sheetName)}` : '';
-      script.src = `https://docs.google.com/spreadsheets/d/${spreadsheetId}/gviz/tq?tqx=${encodeURIComponent(tqx)}${sheetParam}`;
+      const tqParam = tqQuery ? `&headers=1&tq=${encodeURIComponent(tqQuery)}` : '';
+      script.src = `https://docs.google.com/spreadsheets/d/${spreadsheetId}/gviz/tq?tqx=${encodeURIComponent(tqx)}${sheetParam}${tqParam}`;
       document.body.appendChild(script);
     });
+  }
+
+  async function ensureSummariesForCongress(congressNum) {
+    if (!congressNum || !state.data || !state.data.billsById) return;
+    if (loadedSummaryCongresses.has(congressNum) || loadingSummaryCongresses.has(congressNum)) return;
+    loadingSummaryCongresses.add(congressNum);
+    try {
+      const rows = await fetchGvizSheet(TRACKER_SHEET_ID, 'Bills', `select A,B,C,M where A = ${congressNum}`);
+      let updated = 0;
+      rows.forEach(r => {
+        if (!r) return;
+        const c = parseInt(String(r[0] || '').trim(), 10);
+        if (!c) return;
+        const t = String(r[1] || '').trim().toLowerCase().replace(/[^a-z]/g, '');
+        const n = String(r[2] || '').trim().replace(/\.0$/, '');
+        const bill = state.data && state.data.billsById ? state.data.billsById[`${c}-${t}-${n}`] : null;
+        if (bill) {
+          const sRaw = String(r[3] || '').trim();
+          bill.summary = sRaw || (bill.latestAction === 'Synced'
+            ? `Historical milestone measure from the ${bill.congressOrd} U.S. Congress tracked for legislative voting & support scoring.`
+            : 'Direct statutory text matched; pending CRS summary publication.');
+          bill.summaryLoaded = true;
+          bill.theme = classifyTheme(bill.title, bill.summary);
+          updated++;
+        }
+      });
+      if (updated > 0) {
+        loadedSummaryCongresses.add(congressNum);
+        linkSummaryCompanions(state.data.bills);
+        if (state.openModalBillId && state.data.billsById[state.openModalBillId]) {
+          const openBill = state.data.billsById[state.openModalBillId];
+          if (openBill.congress === congressNum) window.openBillModal(openBill.id);
+        }
+        render();
+      }
+    } catch (_) {
+    } finally {
+      loadingSummaryCongresses.delete(congressNum);
+    }
   }
 
   window.syncFromGoogleSheet = async function() {
     if (state.syncing) return;
     state.syncing = true;
     state.syncStatusMsg = '';
+    const prevById = (state.data && state.data.billsById) ? state.data.billsById : null;
     try {
+      const FAST_BILLS_TQ = 'select A,B,C,D,E,F,G,H,I,J,K,L,N';
       const [billsResult, trackerResult] = await Promise.allSettled([
-        fetchGvizSheet(TRACKER_SHEET_ID, 'Bills'),
+        fetchGvizSheet(TRACKER_SHEET_ID, 'Bills', FAST_BILLS_TQ).catch(() => fetchGvizSheet(TRACKER_SHEET_ID, 'Bills')),
         fetchGvizSheet(TRACKER_SHEET_ID, 'Tracker')
       ]);
 
@@ -529,11 +645,16 @@ window.addEventListener('DOMContentLoaded', function() {
       const trackerOk = trackerResult.status === 'fulfilled' && Array.isArray(trackerResult.value) && trackerResult.value.length > 10;
 
       if (billsOk && trackerOk) {
-        state.data = rebuildSupportTrackerDataset(billsResult.value, trackerResult.value);
+        state.data = rebuildSupportTrackerDataset(billsResult.value, trackerResult.value, prevById);
       } else if (billsOk && state.data && state.data.legislators) {
-        const parsedBills = parseSupportTrackerBills(billsResult.value);
-        state.data.bills = parsedBills;
-        state.data.totalBills = parsedBills.length;
+        const rebuilt = rebuildSupportTrackerDataset(billsResult.value, [], prevById);
+        state.data.bills = rebuilt.bills;
+        state.data.billsById = rebuilt.billsById;
+        state.data.totalBills = rebuilt.totalBills;
+      }
+      if (state.data && state.data.bills && state.data.bills.length > 0 && state.data.bills[0].summaryLoaded) {
+        loadedSummaryCongresses.clear();
+        state.data.bills.forEach(b => { if (b.summaryLoaded && b.congress) loadedSummaryCongresses.add(b.congress); });
       }
     } catch (_) {
     } finally {
@@ -541,6 +662,20 @@ window.addEventListener('DOMContentLoaded', function() {
       state.initialLoading = false;
       state.syncStatusMsg = '';
       render();
+      if (state.data && state.data.bills && state.congressFilter !== 'ALL') {
+        const meta = computeCongressMetadata(state.data.bills, state.congressFilter);
+        ensureSummariesForCongress(meta.activeCongress);
+      }
+    }
+  };
+
+  window.onCongressFilterChange = function(val) {
+    state.congressFilter = val;
+    state.billsDisplayLimit = 60;
+    render();
+    if (state.data && state.data.bills && val !== 'ALL') {
+      const meta = computeCongressMetadata(state.data.bills, val);
+      ensureSummariesForCongress(meta.activeCongress);
     }
   };
 
@@ -631,7 +766,7 @@ window.addEventListener('DOMContentLoaded', function() {
       }
       return true;
     });
-  };
+  }
 
   function findHouseRepForDistrict(legislators, stCode, dist) {
     const active = legislators.filter(l => l.state === stCode && l.chamber === 'House' && !isFormerLawmaker(l));
@@ -849,11 +984,14 @@ window.addEventListener('DOMContentLoaded', function() {
     if (!bills || bills.length === 0) {
       return `<div class="col-span-2 text-center py-12 bg-slate-900/50 border border-slate-800 rounded-xl text-slate-400">No bills match your current filters.</div>`;
     }
-    return bills.map(b => {
+    const limit = state.billsDisplayLimit || 60;
+    const shown = bills.slice(0, limit);
+    const cardsHtml = shown.map(b => {
       const compTarget = b.companionId || b.companionBill || '';
       const rollCalls = [];
       if (b.houseRollCall) rollCalls.push(`House: ${b.houseRollCall}`);
       if (b.senateRollCall) rollCalls.push(`Senate: ${b.senateRollCall}`);
+      const cardSummary = b.summary || (b.summaryLoaded ? 'No CRS summary available.' : 'Click for details & full CRS summary...');
       return `
         <div onclick="openBillModal('${escapeJsArg(b.id)}')" class="cursor-pointer group bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-slate-600 rounded-xl p-4 flex flex-col justify-between transition shadow-sm">
           <div>
@@ -869,7 +1007,7 @@ window.addEventListener('DOMContentLoaded', function() {
             </div>
 
             <h3 class="text-base font-bold text-white group-hover:text-blue-400 transition line-clamp-2 mb-1.5">${escapeHtml(b.title)}</h3>
-            <p class="text-xs text-slate-400 line-clamp-2 mb-3 leading-relaxed">${escapeHtml(b.summary)}</p>
+            <p class="text-xs text-slate-400 line-clamp-2 mb-3 leading-relaxed">${escapeHtml(cardSummary)}</p>
           </div>
 
           <div class="space-y-2 pt-2.5 border-t border-slate-800/90">
@@ -895,6 +1033,14 @@ window.addEventListener('DOMContentLoaded', function() {
         </div>
       `;
     }).join('');
+    if (bills.length <= shown.length) return cardsHtml;
+    return cardsHtml + `
+      <div class="col-span-1 md:col-span-2 flex justify-center pt-2">
+        <button onclick="state.billsDisplayLimit = (state.billsDisplayLimit || 60) + 60; renderBodyOnly();" class="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition shadow">
+          Load More Bills (Showing ${shown.length} of ${bills.length})
+        </button>
+      </div>
+    `;
   };
 
   window.renderExplorerTab = function() {
@@ -902,6 +1048,10 @@ window.addEventListener('DOMContentLoaded', function() {
     const scoped = getCongressScopedBills();
     const meta = computeCongressMetadata(state.data.bills, state.congressFilter);
     const themes = ['ALL', ...new Set(scoped.map(b => b.theme))];
+    const congCounts = {};
+    state.data.bills.forEach(b => {
+      if (b.congress) congCounts[b.congress] = (congCounts[b.congress] || 0) + 1;
+    });
 
     return `
       <div class="space-y-4">
@@ -912,27 +1062,27 @@ window.addEventListener('DOMContentLoaded', function() {
                 id="bill-search-input"
                 type="text"
                 value="${escapeHtml(state.search)}"
-                oninput="state.search = this.value; renderBodyOnly();"
+                oninput="state.search = this.value; state.billsDisplayLimit = 60; renderBodyOnly();"
                 placeholder="Search bills, titles, sponsors, roll calls..."
                 class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
               />
             </div>
             <div class="md:col-span-2">
-              <select onchange="state.congressFilter = this.value; render();" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-200">
-                <option value="CURRENT" ${state.congressFilter === 'CURRENT' ? 'selected' : ''}>Current: ${ordinalSuffix(meta.latestCongress)}</option>
+              <select onchange="onCongressFilterChange(this.value);" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-200">
+                <option value="CURRENT" ${state.congressFilter === 'CURRENT' ? 'selected' : ''}>Current: ${ordinalSuffix(meta.latestCongress)} (${congCounts[meta.latestCongress] || 0})</option>
                 <option value="ALL" ${state.congressFilter === 'ALL' ? 'selected' : ''}>All Congresses (${state.data.bills.length})</option>
-                ${meta.allCongresses.map(c => `<option value="${c}" ${String(state.congressFilter) === String(c) ? 'selected' : ''}>${ordinalSuffix(c)} Congress</option>`).join('')}
+                ${meta.allCongresses.map(c => `<option value="${c}" ${String(state.congressFilter) === String(c) ? 'selected' : ''}>${ordinalSuffix(c)} (${congressYears(c)}) · ${congCounts[c] || 0}</option>`).join('')}
               </select>
             </div>
             <div class="md:col-span-2">
-              <select onchange="state.chamberFilter = this.value; render();" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-200">
+              <select onchange="state.chamberFilter = this.value; state.billsDisplayLimit = 60; render();" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-200">
                 <option value="ALL" ${state.chamberFilter === 'ALL' ? 'selected' : ''}>All Chambers</option>
                 <option value="Senate" ${state.chamberFilter === 'Senate' ? 'selected' : ''}>Senate (S. / S.Res.)</option>
                 <option value="House" ${state.chamberFilter === 'House' ? 'selected' : ''}>House (H.R. / H.Res.)</option>
               </select>
             </div>
             <div class="md:col-span-2">
-              <select onchange="state.stageFilter = this.value; render();" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-200">
+              <select onchange="state.stageFilter = this.value; state.billsDisplayLimit = 60; render();" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-200">
                 <option value="ALL" ${state.stageFilter === 'ALL' ? 'selected' : ''}>All Stages</option>
                 <option value="enacted" ${state.stageFilter === 'enacted' ? 'selected' : ''}>Enacted (Public Law)</option>
                 <option value="passed_chamber" ${state.stageFilter === 'passed_chamber' ? 'selected' : ''}>Passed 1st Chamber</option>
@@ -941,7 +1091,7 @@ window.addEventListener('DOMContentLoaded', function() {
               </select>
             </div>
             <div class="md:col-span-2">
-              <select onchange="state.sortBy = this.value; render();" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-200">
+              <select onchange="state.sortBy = this.value; state.billsDisplayLimit = 60; render();" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-200">
                 <option value="cosponsors_desc" ${state.sortBy === 'cosponsors_desc' ? 'selected' : ''}>Most Cosponsors</option>
                 <option value="stage_desc" ${state.sortBy === 'stage_desc' ? 'selected' : ''}>Furthest Stage</option>
                 <option value="action_desc" ${state.sortBy === 'action_desc' ? 'selected' : ''}>Latest Action</option>
@@ -957,18 +1107,18 @@ window.addEventListener('DOMContentLoaded', function() {
               <span class="text-slate-400 mr-1">Theme:</span>
               ${themes.map(t => `
                 <button
-                  onclick="state.themeFilter = '${escapeJsArg(t)}'; render();"
+                  onclick="state.themeFilter = '${escapeJsArg(t)}'; state.billsDisplayLimit = 60; render();"
                   class="px-2.5 py-1 rounded-full transition ${state.themeFilter === t ? 'bg-blue-600 text-white font-medium' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}"
                 >${t === 'ALL' ? 'All Themes' : escapeHtml(t)}</button>
               `).join('')}
             </div>
             <div class="flex items-center gap-2">
               <button
-                onclick="state.supportFilter = state.supportFilter === 'ROLLCALL' ? 'ALL' : 'ROLLCALL'; render();"
+                onclick="state.supportFilter = state.supportFilter === 'ROLLCALL' ? 'ALL' : 'ROLLCALL'; state.billsDisplayLimit = 60; render();"
                 class="px-2.5 py-1 rounded-full border transition ${state.supportFilter === 'ROLLCALL' ? 'bg-emerald-600/30 border-emerald-400 text-emerald-200' : 'border-slate-700 text-slate-400 hover:text-slate-200'}"
               >Has Roll Call Vote</button>
               <button
-                onclick="state.supportFilter = state.supportFilter === 'COMPANION' ? 'ALL' : 'COMPANION'; render();"
+                onclick="state.supportFilter = state.supportFilter === 'COMPANION' ? 'ALL' : 'COMPANION'; state.billsDisplayLimit = 60; render();"
                 class="px-2.5 py-1 rounded-full border transition ${state.supportFilter === 'COMPANION' ? 'bg-indigo-600/30 border-indigo-400 text-indigo-200' : 'border-slate-700 text-slate-400 hover:text-slate-200'}"
               >Has Companion Bill</button>
               <span class="text-slate-400 font-mono ml-1">${bills.length} / ${scoped.length} bills</span>
@@ -1075,7 +1225,7 @@ window.addEventListener('DOMContentLoaded', function() {
               <th class="py-3 px-4 text-center">Sponsored</th>
               <th class="py-3 px-4 text-center">Cosponsored</th>
               <th class="py-3 px-4 text-center">Votes (Y/N)</th>
-              <th class="py-3 px-4">Sponsored Bills (${escapeHtml(ord)})</th>
+              <th class="py-3 px-4">Sponsored Bills (All)</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-800/70">
@@ -1104,7 +1254,7 @@ window.addEventListener('DOMContentLoaded', function() {
                     ${sBills.length === 0 ? `<span class="text-xs text-slate-500 italic">${l.cosponsoredCount > 0 ? `${l.cosponsoredCount} cosponsored` : 'Click for advocacy asks'}</span>` : `
                       <div class="flex flex-wrap gap-1">
                         ${sBills.slice(0, 4).map(item => `
-                          <span onclick="event.stopPropagation(); openBillModal('${escapeJsArg(formatLegSponsoredKey(item))}')" class="px-1.5 py-0.5 rounded text-[11px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/30">${escapeHtml(formatLegSponsoredLabel(item))}</span>
+                          <span onclick="event.stopPropagation(); openBillModal('${escapeJsArg(formatLegSponsoredKey(item))}')" class="px-1.5 py-0.5 rounded text-[11px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/30">${escapeHtml(item.congress && item.congress < meta.latestCongress ? `[${ordinalSuffix(item.congress)}] ` : '')}${escapeHtml(formatLegSponsoredLabel(item))}</span>
                         `).join('')}
                         ${sBills.length > 4 ? `<span class="text-[11px] text-slate-500">+${sBills.length - 4} more</span>` : ''}
                       </div>
@@ -1322,15 +1472,32 @@ window.addEventListener('DOMContentLoaded', function() {
     `;
   };
 
+  const origCloseModal = window.closeModal;
+  window.closeModal = function() {
+    state.openModalBillId = null;
+    if (typeof origCloseModal === 'function') {
+      origCloseModal();
+    } else {
+      const m = document.getElementById('modal-backdrop');
+      if (m) m.classList.add('hidden');
+    }
+  };
+
   window.openBillModal = function(billKey) {
     if (!state.data) return;
-    const bill = state.data.bills.find(b => b.id === billKey || b.shortNumber === billKey);
+    const bill = (state.data.billsById && state.data.billsById[billKey]) ||
+      state.data.bills.find(b => b.id === billKey || b.shortNumber === billKey);
     if (!bill) return;
+    state.openModalBillId = bill.id;
+    if (!bill.summaryLoaded && bill.congress) {
+      ensureSummariesForCongress(bill.congress);
+    }
     const companion = (bill.companionId || bill.companionBill)
       ? state.data.bills.find(b => b.id === bill.companionId || (b.congress === bill.congress && b.shortNumber === bill.companionBill))
       : null;
     const modal = document.getElementById('modal-backdrop');
     const content = document.getElementById('modal-content');
+    const modalSummary = bill.summary || (bill.summaryLoaded ? 'No CRS summary available.' : 'Loading full CRS summary...');
 
     const steps = [
       { step: 1, label: 'Introduced & In Committee' },
@@ -1376,7 +1543,7 @@ window.addEventListener('DOMContentLoaded', function() {
 
         <div>
           <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">Summary & Policy Impact</h3>
-          <p class="text-slate-200 leading-relaxed bg-slate-800/30 border border-slate-800 rounded-lg p-3.5">${escapeHtml(bill.summary)}</p>
+          <p class="text-slate-200 leading-relaxed bg-slate-800/30 border border-slate-800 rounded-lg p-3.5">${escapeHtml(modalSummary)}</p>
         </div>
 
         ${companion ? `
@@ -1395,14 +1562,22 @@ window.addEventListener('DOMContentLoaded', function() {
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div class="bg-slate-800/40 border border-slate-700/60 rounded-lg p-3.5">
             <div class="text-xs text-slate-400 uppercase font-semibold mb-1.5">Primary Sponsor</div>
-            ${bill.sponsor ? `
+            ${bill.sponsor && bill.sponsor.id ? `
               <div class="flex items-center justify-between gap-2">
                 <button onclick="openLegislatorModal('${escapeJsArg(bill.sponsor.id)}')" class="text-left font-semibold text-white hover:text-blue-400 transition">
                   ${escapeHtml(bill.sponsor.displayName)}
                 </button>
                 ${partyBadge(bill.sponsor.party, bill.sponsor.state, bill.sponsor.district)}
               </div>
-            ` : '<span class="text-slate-400 text-xs">Historical benchmark bill (${escapeHtml(bill.congressOrd || "")} Congress)</span>'}
+            ` : (bill.sponsor ? `
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="font-semibold text-slate-200">${escapeHtml(bill.sponsor.displayName)}</span>
+                  <span class="px-1.5 py-0.5 rounded text-[10px] bg-slate-700 text-slate-300">Former</span>
+                </div>
+                ${partyBadge(bill.sponsor.party, bill.sponsor.state, bill.sponsor.district)}
+              </div>
+            ` : `<span class="text-slate-400 text-xs">Historical benchmark bill (${escapeHtml(bill.congressOrd || '')} Congress)</span>`)}
           </div>
 
           <div class="bg-slate-800/40 border border-slate-700/60 rounded-lg p-3.5">
@@ -1616,7 +1791,6 @@ window.addEventListener('DOMContentLoaded', function() {
             </button>
           </div>
         </div>
-
         <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 mt-5 pt-5 border-t border-slate-800">
           <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
             <div class="text-xs text-slate-400">Tracked Bills</div>
