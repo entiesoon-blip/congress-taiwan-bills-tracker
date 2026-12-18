@@ -60,6 +60,7 @@ window.addEventListener('DOMContentLoaded', function() {
     const v = num % 100;
     return num + (s[(v - 20) % 10] || s[v] || s[0]);
   }
+
   function congressYears(n) {
     const startYear = 1789 + (n - 1) * 2;
     return startYear + '–' + (startYear + 1);
@@ -103,17 +104,24 @@ window.addEventListener('DOMContentLoaded', function() {
   function classifyStage(action, title) {
     const a = String(action || '');
     const t = String(title || '');
-    if (/Became Public Law/i.test(a) || /\(P\.L\.\s*\d+-\d+\)/i.test(t)) {
+    if (/\bPublic Law\b|\bBecame Law\b|\bSigned by President\b/i.test(a) || /\(P\.L\.\s*\d+-\d+\)/i.test(t)) {
       return { key: 'enacted', label: 'Enacted (Public Law)', step: 4 };
     }
-    if (/Received in the Senate|Received in the House|Held at the desk|Passed Senate|Passed House/i.test(a)) {
+    const notFailed = !/Failed|Committee Agreed|veto message|indefin[ei]tely postponed/i.test(a);
+    if (
+      notFailed &&
+      /Received in the Senate|Received in the House|Held at the desk|Passed Senate|Passed House|Measure passed (?:House|Senate)|Motion to reconsider laid on the table|Resolution agreed to in (?:Senate|House)|considered, and agreed to|ordered measure printed as passed|Message on (?:Senate|House) action|Cleared for White House|Presented to President/i.test(a)
+    ) {
       return { key: 'passed_chamber', label: 'Passed 1st Chamber / Desk', step: 3 };
     }
-    if (/Placed on Senate Legislative Calendar|Ordered to be Reported|Calendar No\./i.test(a)) {
+    if (
+      /Placed on (?:Senate Legislative|the Union|the House) Calendar|Ordered to be Reported|Calendar No\.|filed written report|Reported (?:to|by) (?:Senate|House|Committee)/i.test(a)
+    ) {
       return { key: 'calendar', label: 'Committee Reported / Calendar', step: 2 };
     }
     return { key: 'committee', label: 'In Committee', step: 1 };
   }
+
   function classifyTheme(title, summary) {
     const t = (title + ' ' + summary).toLowerCase();
     if (/space|undersea|cable|cyber|innovation|uncrewed|energy|lng|nuclear|semiconductor|ai /.test(t)) {
@@ -176,6 +184,7 @@ window.addEventListener('DOMContentLoaded', function() {
     ['gus', 'constantine'], ['hank', 'henry'], ['phil', 'philip'], ['alex', 'alexander'],
     ['suzie', 'susan', 'suzan'], ['maggy', 'margaret'], ['kathy', 'kathleen', 'katherine']
   ];
+
   function firstTokensCompatible(mFirst, legFirstTokens) {
     if (!mFirst) return true;
     const mParts = mFirst.split(/\s+/).filter(Boolean);
@@ -338,6 +347,7 @@ window.addEventListener('DOMContentLoaded', function() {
         companionId: null
       });
     });
+
     const byCongShort = {};
     bills.forEach(b => {
       byCongShort[b.congress + '|' + b.shortNumber.toUpperCase()] = b;
@@ -402,6 +412,7 @@ window.addEventListener('DOMContentLoaded', function() {
 
     return bills;
   }
+
   function parseSupportTrackerMembers(rows) {
     const legMap = {};
     rows.forEach(r => {
@@ -457,15 +468,16 @@ window.addEventListener('DOMContentLoaded', function() {
     });
     return legMap;
   }
+
   function linkSummaryCompanions(bills) {
     const byCongShort = {};
     bills.forEach(b => {
-      byCongShort[b.congress + '|' + b.shortNumber.toUpperCase()] = b;
+      byCongShort[`${b.congress}|${b.shortNumber.toUpperCase()}`] = b;
     });
     bills.forEach(b => {
       const m = (b.summary || '').match(/companion to ((?:S\.|H\.R\.|S\.Res\.|H\.Res\.|H\.Con\.Res\.|S\.Con\.Res\.)\s*\d+)/i);
       if (m) {
-        const key = b.congress + '|' + m[1].replace(/\s+/g, ' ').trim().toUpperCase();
+        const key = `${b.congress}|${m[1].replace(/\s+/g, ' ').trim().toUpperCase()}`;
         const other = byCongShort[key];
         if (other && other.id !== b.id && other.chamber !== b.chamber) {
           b.companionBill = other.shortNumber;
@@ -523,7 +535,7 @@ window.addEventListener('DOMContentLoaded', function() {
 
     return {
       spreadsheetId: TRACKER_SHEET_ID,
-      spreadsheetUrl: 'https://docs.google.com/spreadsheets/d/' + TRACKER_SHEET_ID + '/edit',
+      spreadsheetUrl: `https://docs.google.com/spreadsheets/d/${TRACKER_SHEET_ID}/edit`,
       bills,
       billsById,
       legislators,
@@ -575,19 +587,20 @@ window.addEventListener('DOMContentLoaded', function() {
         reject(new Error('Sheet load failed'));
       };
 
-      const tqx = 'responseHandler:' + cbName;
-      const sheetParam = sheetName ? '&sheet=' + encodeURIComponent(sheetName) : '';
-      const tqParam = tqQuery ? '&headers=1&tq=' + encodeURIComponent(tqQuery) : '';
-      script.src = 'https://docs.google.com/spreadsheets/d/' + spreadsheetId + '/gviz/tq?tqx=' + encodeURIComponent(tqx) + sheetParam + tqParam;
+      const tqx = `responseHandler:${cbName}`;
+      const sheetParam = sheetName ? `&sheet=${encodeURIComponent(sheetName)}` : '';
+      const tqParam = tqQuery ? `&headers=1&tq=${encodeURIComponent(tqQuery)}` : '';
+      script.src = `https://docs.google.com/spreadsheets/d/${spreadsheetId}/gviz/tq?tqx=${encodeURIComponent(tqx)}${sheetParam}${tqParam}`;
       document.body.appendChild(script);
     });
   }
+
   async function ensureSummariesForCongress(congressNum) {
     if (!congressNum || !state.data || !state.data.billsById) return;
     if (loadedSummaryCongresses.has(congressNum) || loadingSummaryCongresses.has(congressNum)) return;
     loadingSummaryCongresses.add(congressNum);
     try {
-      const rows = await fetchGvizSheet(TRACKER_SHEET_ID, 'Bills', 'select A,B,C,M where A = ' + congressNum);
+      const rows = await fetchGvizSheet(TRACKER_SHEET_ID, 'Bills', `select A,B,C,M where A = ${congressNum}`);
       let updated = 0;
       rows.forEach(r => {
         if (!r) return;
@@ -595,11 +608,11 @@ window.addEventListener('DOMContentLoaded', function() {
         if (!c) return;
         const t = String(r[1] || '').trim().toLowerCase().replace(/[^a-z]/g, '');
         const n = String(r[2] || '').trim().replace(/\.0$/, '');
-        const bill = state.data && state.data.billsById ? state.data.billsById[c + '-' + t + '-' + n] : null;
+        const bill = state.data && state.data.billsById ? state.data.billsById[`${c}-${t}-${n}`] : null;
         if (bill) {
           const sRaw = String(r[3] || '').trim();
           bill.summary = sRaw || (bill.latestAction === 'Synced'
-            ? 'Historical milestone measure from the ' + bill.congressOrd + ' U.S. Congress tracked for legislative voting & support scoring.'
+            ? `Historical milestone measure from the ${bill.congressOrd} U.S. Congress tracked for legislative voting & support scoring.`
             : 'Direct statutory text matched; pending CRS summary publication.');
           bill.summaryLoaded = true;
           bill.theme = classifyTheme(bill.title, bill.summary);
@@ -620,7 +633,6 @@ window.addEventListener('DOMContentLoaded', function() {
       loadingSummaryCongresses.delete(congressNum);
     }
   }
-
   window.syncFromGoogleSheet = async function() {
     if (state.syncing) return;
     state.syncing = true;
@@ -660,6 +672,7 @@ window.addEventListener('DOMContentLoaded', function() {
       }
     }
   };
+
   window.onCongressFilterChange = function(val) {
     state.congressFilter = val;
     state.billsDisplayLimit = 60;
@@ -728,7 +741,6 @@ window.addEventListener('DOMContentLoaded', function() {
   function formatLegSponsoredKey(item) {
     return typeof item === 'string' ? item : (item.id || item.shortNumber || '');
   }
-
   window.getFilteredLegislators = function() {
     if (!state.data) return [];
     const q = (state.legSearch || '').trim().toLowerCase();
@@ -750,14 +762,15 @@ window.addEventListener('DOMContentLoaded', function() {
       if (state.legCaucusFilter === 'NON_MEMBER' && ['Member', 'Co-Chair'].includes(l.caucusStatus)) return false;
       if (state.legGradeFilter !== 'ALL' && String(l.grade || '').toUpperCase() !== state.legGradeFilter) return false;
       if (q) {
-        const distStr = l.district ? (l.state + '-' + l.district + ' ' + l.state + ' ' + l.district) : l.state;
+        const distStr = l.district ? `${l.state}-${l.district} ${l.state} ${l.district}` : l.state;
         const billStr = getLegSponsoredList(l).map(formatLegSponsoredLabel).join(' ');
-        const hay = (l.displayName + ' ' + l.name + ' ' + l.state + ' ' + distStr + ' ' + l.party + '-' + l.state + ' ' + (l.caucusStatus || '') + ' Grade:' + (l.grade || '') + ' ' + billStr).toLowerCase();
+        const hay = `${l.displayName} ${l.name} ${l.state} ${distStr} ${l.party}-${l.state} ${l.caucusStatus || ''} Grade:${l.grade || ''} ${billStr}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
   };
+
   function findHouseRepForDistrict(legislators, stCode, dist) {
     const active = legislators.filter(l => l.state === stCode && l.chamber === 'House' && !isFormerLawmaker(l));
     let rep = active.find(l => String(l.district) === String(dist));
@@ -803,7 +816,7 @@ window.addEventListener('DOMContentLoaded', function() {
         state.addressLoading = false;
         state.addressError = '';
         state.addressResult = {
-          matchedAddress: st + ' Congressional District ' + dist,
+          matchedAddress: `${st} Congressional District ${dist}`,
           state: st,
           district: dist,
           senators,
@@ -813,7 +826,6 @@ window.addEventListener('DOMContentLoaded', function() {
         return;
       }
     }
-
     state.addressLoading = true;
     state.addressError = '';
     render();
@@ -876,17 +888,18 @@ window.addEventListener('DOMContentLoaded', function() {
       render();
     };
 
-    script.src = 'https://geocoding.geo.census.gov/geocoder/geographies/onelineaddress?address=' + encodeURIComponent(q) + '&benchmark=Public_AR_Current&vintage=Current_Current&format=jsonp&callback=' + cbName;
+    script.src = `https://geocoding.geo.census.gov/geocoder/geographies/onelineaddress?address=${encodeURIComponent(q)}&benchmark=Public_AR_Current&vintage=Current_Current&format=jsonp&callback=${cbName}`;
     document.body.appendChild(script);
   };
+
   function gradeBadgeHtml(grade) {
-    if (!grade || grade === 'N/A') return '<span class="text-slate-500">—</span>';
+    if (!grade || grade === 'N/A') return `<span class="text-slate-500">—</span>`;
     const cls = grade === 'A'
       ? 'bg-emerald-500/20 text-emerald-300'
       : (grade === 'B'
         ? 'bg-blue-500/20 text-blue-300'
         : (grade === 'C' ? 'bg-slate-700 text-slate-300' : 'bg-red-500/15 text-red-300'));
-    return '<span class="px-2 py-0.5 rounded font-bold font-mono text-xs ' + cls + '">' + escapeHtml(grade) + '</span>';
+    return `<span class="px-2 py-0.5 rounded font-bold font-mono text-xs ${cls}">${escapeHtml(grade)}</span>`;
   }
 
   window.renderAddressLookupCard = function() {
@@ -902,18 +915,18 @@ window.addEventListener('DOMContentLoaded', function() {
             </div>
             <h3 class="text-sm sm:text-base font-bold text-white mt-1">Find Your 2 U.S. Senators & House Representative by Street Address</h3>
           </div>
-          ` + (res ? `
+          ${res ? `
             <button onclick="state.addressResult = null; state.addressError = ''; state.addressInput = ''; state.legStateFilter = 'ALL'; render();" class="text-xs text-slate-400 hover:text-white px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 transition">
               Clear Address Lookup ✕
             </button>
-          ` : '') + `
+          ` : ''}
         </div>
 
         <form onsubmit="event.preventDefault(); lookupByAddress(document.getElementById('constituent-address-input').value);" class="flex flex-col sm:flex-row gap-2.5">
           <input
             id="constituent-address-input"
             type="text"
-            value="` + escapeHtml(state.addressInput) + `"
+            value="${escapeHtml(state.addressInput)}"
             oninput="state.addressInput = this.value;"
             placeholder="Enter full U.S. street address (e.g. 350 Fifth Ave, New York, NY 10118) or District (e.g. CA-40, NY-17)..."
             class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
@@ -922,98 +935,99 @@ window.addEventListener('DOMContentLoaded', function() {
             type="submit"
             class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold shrink-0 transition shadow"
           >
-            ` + (state.addressLoading ? '⟳ Geocoding Address...' : 'Find My Lawmakers →') + `
+            ${state.addressLoading ? '⟳ Geocoding Address...' : 'Find My Lawmakers →'}
           </button>
         </form>
-        ` + (state.addressError ? `
-          <div class="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3.5 py-2.5">
-            ` + escapeHtml(state.addressError) + `
-          </div>
-        ` : '') + `
 
-        ` + (res ? `
+        ${state.addressError ? `
+          <div class="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3.5 py-2.5">
+            ${escapeHtml(state.addressError)}
+          </div>
+        ` : ''}
+        ${res ? `
           <div class="pt-2 border-t border-slate-800/80 space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span class="text-emerald-400 font-medium">✓ Matched: <strong>` + escapeHtml(res.matchedAddress) + `</strong></span>
+              <span class="text-emerald-400 font-medium">✓ Matched: <strong>${escapeHtml(res.matchedAddress)}</strong></span>
               <span class="px-2.5 py-0.5 rounded-full font-mono bg-blue-500/20 text-blue-300 border border-blue-500/30">
-                State: <strong>` + escapeHtml(res.state) + `</strong> · Congressional District: <strong>` + escapeHtml(res.district) + `</strong>
+                State: <strong>${escapeHtml(res.state)}</strong> · Congressional District: <strong>${escapeHtml(res.district)}</strong>
               </span>
             </div>
 
             <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-              ` + myLawmakers.map(l => `
-                <div onclick="openLegislatorModal('` + escapeJsArg(l.id) + `')" class="cursor-pointer p-3.5 rounded-xl bg-slate-950/90 hover:bg-slate-800/90 border border-slate-700/80 hover:border-blue-500/50 transition flex flex-col justify-between gap-2">
+              ${myLawmakers.map(l => `
+                <div onclick="openLegislatorModal('${escapeJsArg(l.id)}')" class="cursor-pointer p-3.5 rounded-xl bg-slate-950/90 hover:bg-slate-800/90 border border-slate-700/80 hover:border-blue-500/50 transition flex flex-col justify-between gap-2">
                   <div>
                     <div class="flex items-center justify-between gap-2 mb-1">
-                      <span class="text-[11px] font-bold uppercase tracking-wider ` + (l.chamber === 'Senate' ? 'text-amber-300' : 'text-blue-300') + `">` + (l.chamber === 'Senate' ? 'U.S. Senator' : ('House Rep (' + escapeHtml(l.state) + '-' + escapeHtml(res.district) + ')')) + `</span>
-                      ` + partyBadge(l.party, l.state, l.district) + `
+                      <span class="text-[11px] font-bold uppercase tracking-wider ${l.chamber === 'Senate' ? 'text-amber-300' : 'text-blue-300'}">${l.chamber === 'Senate' ? 'U.S. Senator' : `House Rep (${escapeHtml(l.state)}-${escapeHtml(res.district)})`}</span>
+                      ${partyBadge(l.party, l.state, l.district)}
                     </div>
-                    <div class="text-base font-bold text-white">` + escapeHtml(l.displayName) + `</div>
+                    <div class="text-base font-bold text-white">${escapeHtml(l.displayName)}</div>
                     <div class="flex flex-wrap items-center gap-1.5 mt-1.5 text-xs">
-                      <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-300">Taiwan Caucus: <strong>` + escapeHtml(l.caucusStatus || 'No') + `</strong></span>
-                      ` + (l.grade && l.grade !== 'N/A' ? `<span class="px-2 py-0.5 rounded font-mono bg-slate-800 text-emerald-300">Grade: <strong>` + escapeHtml(l.grade) + `</strong></span>` : '') + `
-                      ` + (typeof l.annualizedScore === 'number' && l.annualizedScore !== 0 ? `<span class="px-2 py-0.5 rounded font-mono bg-slate-800 text-blue-300">Score: <strong>` + l.annualizedScore.toFixed(2) + `</strong></span>` : '') + `
+                      <span class="px-2 py-0.5 rounded bg-slate-800 text-slate-300">Taiwan Caucus: <strong>${escapeHtml(l.caucusStatus || 'No')}</strong></span>
+                      ${l.grade && l.grade !== 'N/A' ? `<span class="px-2 py-0.5 rounded font-mono bg-slate-800 text-emerald-300">Grade: <strong>${escapeHtml(l.grade)}</strong></span>` : ''}
+                      ${typeof l.annualizedScore === 'number' && l.annualizedScore !== 0 ? `<span class="px-2 py-0.5 rounded font-mono bg-slate-800 text-blue-300">Score: <strong>${l.annualizedScore.toFixed(2)}</strong></span>` : ''}
                     </div>
                   </div>
                   <div class="pt-2 border-t border-slate-800 flex items-center justify-between text-xs">
-                    <span class="text-slate-300"><strong>` + l.totalInvolvement + `</strong> Taiwan bills (` + l.sponsoredCount + `S / ` + l.cosponsoredCount + `C)</span>
+                    <span class="text-slate-300"><strong>${l.totalInvolvement}</strong> Taiwan bills (${l.sponsoredCount}S / ${l.cosponsoredCount}C)</span>
                     <span class="text-blue-400 font-semibold">Advocacy Profile →</span>
                   </div>
                 </div>
-              `).join('') + `
+              `).join('')}
             </div>
           </div>
-        ` : '') + `
+        ` : ''}
       </div>
     `;
   };
+
   window.renderBillCards = function(bills) {
     if (!bills || bills.length === 0) {
-      return '<div class="col-span-2 text-center py-12 bg-slate-900/50 border border-slate-800 rounded-xl text-slate-400">No bills match your current filters.</div>';
+      return `<div class="col-span-2 text-center py-12 bg-slate-900/50 border border-slate-800 rounded-xl text-slate-400">No bills match your current filters.</div>`;
     }
     const limit = state.billsDisplayLimit || 60;
     const shown = bills.slice(0, limit);
     const cardsHtml = shown.map(b => {
       const compTarget = b.companionId || b.companionBill || '';
       const rollCalls = [];
-      if (b.houseRollCall) rollCalls.push('House: ' + b.houseRollCall);
-      if (b.senateRollCall) rollCalls.push('Senate: ' + b.senateRollCall);
+      if (b.houseRollCall) rollCalls.push(`House: ${b.houseRollCall}`);
+      if (b.senateRollCall) rollCalls.push(`Senate: ${b.senateRollCall}`);
       const cardSummary = b.summary || (b.summaryLoaded ? 'No CRS summary available.' : 'Click for details & full CRS summary...');
       return `
-        <div onclick="openBillModal('` + escapeJsArg(b.id) + `')" class="cursor-pointer group bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-slate-600 rounded-xl p-4 flex flex-col justify-between transition shadow-sm">
+        <div onclick="openBillModal('${escapeJsArg(b.id)}')" class="cursor-pointer group bg-slate-900 hover:bg-slate-800/80 border border-slate-800 hover:border-slate-600 rounded-xl p-4 flex flex-col justify-between transition shadow-sm">
           <div>
             <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
               <div class="flex items-center gap-2">
-                <span class="px-2.5 py-0.5 rounded-md text-xs font-bold ` + (b.chamber === 'Senate' ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' : 'bg-blue-500/20 text-blue-300 border border-blue-500/30') + `">` + escapeHtml(state.congressFilter === 'ALL' ? b.billNumber : b.shortNumber) + `</span>
-                <span class="px-2 py-0.5 rounded text-[11px] font-medium border ` + STAGE_BADGES[b.stage.key] + `">` + escapeHtml(b.stage.label) + `</span>
+                <span class="px-2.5 py-0.5 rounded-md text-xs font-bold ${b.chamber === 'Senate' ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' : 'bg-blue-500/20 text-blue-300 border border-blue-500/30'}">${escapeHtml(state.congressFilter === 'ALL' ? b.billNumber : b.shortNumber)}</span>
+                <span class="px-2 py-0.5 rounded text-[11px] font-medium border ${STAGE_BADGES[b.stage.key]}">${escapeHtml(b.stage.label)}</span>
               </div>
               <div class="flex items-center gap-1.5">
-                ` + (b.companionBill ? `<span onclick="event.stopPropagation(); openBillModal('` + escapeJsArg(compTarget) + `')" class="px-2 py-0.5 rounded text-[11px] bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 hover:bg-indigo-500/30" title="Click to view companion bill">⇄ ` + escapeHtml(b.companionBill) + `</span>` : '') + `
-                ` + (b.daysPending > 0 ? `<span class="text-[11px] font-mono text-slate-400">` + b.daysPending + `d pending</span>` : '') + `
+                ${b.companionBill ? `<span onclick="event.stopPropagation(); openBillModal('${escapeJsArg(compTarget)}')" class="px-2 py-0.5 rounded text-[11px] bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 hover:bg-indigo-500/30" title="Click to view companion bill">⇄ ${escapeHtml(b.companionBill)}</span>` : ''}
+                ${b.daysPending > 0 ? `<span class="text-[11px] font-mono text-slate-400">${b.daysPending}d pending</span>` : ''}
               </div>
             </div>
 
-            <h3 class="text-base font-bold text-white group-hover:text-blue-400 transition line-clamp-2 mb-1.5">` + escapeHtml(b.title) + `</h3>
-            <p class="text-xs text-slate-400 line-clamp-2 mb-3 leading-relaxed">` + escapeHtml(cardSummary) + `</p>
+            <h3 class="text-base font-bold text-white group-hover:text-blue-400 transition line-clamp-2 mb-1.5">${escapeHtml(b.title)}</h3>
+            <p class="text-xs text-slate-400 line-clamp-2 mb-3 leading-relaxed">${escapeHtml(cardSummary)}</p>
           </div>
 
           <div class="space-y-2 pt-2.5 border-t border-slate-800/90">
             <div class="flex items-center justify-between text-xs gap-2">
               <div class="flex items-center gap-1.5 truncate">
                 <span class="text-slate-500">Sponsor:</span>
-                <span class="text-slate-200 font-medium truncate">` + escapeHtml(b.sponsor ? b.sponsor.displayName : 'Historical Record') + `</span>
-                ` + (b.sponsor ? partyBadge(b.sponsor.party, b.sponsor.state, b.sponsor.district) : '') + `
+                <span class="text-slate-200 font-medium truncate">${escapeHtml(b.sponsor ? b.sponsor.displayName : 'Historical Record')}</span>
+                ${b.sponsor ? partyBadge(b.sponsor.party, b.sponsor.state, b.sponsor.district) : ''}
               </div>
-              <span class="text-[11px] text-slate-400 shrink-0">` + escapeHtml(b.theme.split('&')[0].trim()) + `</span>
+              <span class="text-[11px] text-slate-400 shrink-0">${escapeHtml(b.theme.split('&')[0].trim())}</span>
             </div>
 
             <div class="flex flex-wrap items-center justify-between text-[11px] gap-2">
-              <span class="text-slate-300 font-medium">` + b.cosponsorCount + ` Cosponsors</span>
-              ` + (rollCalls.length ? `<span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono">Roll Call: ` + escapeHtml(rollCalls.join(' · ')) + `</span>` : `<span class="text-slate-500 font-mono">` + escapeHtml(b.dateIntroduced || (b.congressOrd + ' Congress')) + `</span>`) + `
+              <span class="text-slate-300 font-medium">${b.cosponsorCount} Cosponsors</span>
+              ${rollCalls.length ? `<span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono">Roll Call: ${escapeHtml(rollCalls.join(' · '))}</span>` : `<span class="text-slate-500 font-mono">${escapeHtml(b.dateIntroduced || (b.congressOrd + ' Congress'))}</span>`}
             </div>
 
             <div class="flex items-center justify-between text-[11px] text-slate-400 pt-0.5">
-              <span class="truncate max-w-[78%]">` + (b.latestActionDate ? `<strong class="text-slate-300">` + escapeHtml(b.latestActionDate) + `:</strong> ` : '') + escapeHtml(b.latestAction) + `</span>
+              <span class="truncate max-w-[78%]">${b.latestActionDate ? `<strong class="text-slate-300">${escapeHtml(b.latestActionDate)}:</strong> ` : ''}${escapeHtml(b.latestAction)}</span>
               <span class="text-blue-400 font-medium shrink-0">Details →</span>
             </div>
           </div>
@@ -1024,7 +1038,7 @@ window.addEventListener('DOMContentLoaded', function() {
     return cardsHtml + `
       <div class="col-span-1 md:col-span-2 flex justify-center pt-2">
         <button onclick="state.billsDisplayLimit = (state.billsDisplayLimit || 60) + 60; renderBodyOnly();" class="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition shadow">
-          Load More Bills (Showing ` + shown.length + ` of ` + bills.length + `)
+          Load More Bills (Showing ${shown.length} of ${bills.length})
         </button>
       </div>
     `;
@@ -1047,7 +1061,7 @@ window.addEventListener('DOMContentLoaded', function() {
               <input
                 id="bill-search-input"
                 type="text"
-                value="` + escapeHtml(state.search) + `"
+                value="${escapeHtml(state.search)}"
                 oninput="state.search = this.value; state.billsDisplayLimit = 60; renderBodyOnly();"
                 placeholder="Search bills, titles, sponsors, roll calls..."
                 class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
@@ -1055,35 +1069,35 @@ window.addEventListener('DOMContentLoaded', function() {
             </div>
             <div class="md:col-span-2">
               <select onchange="onCongressFilterChange(this.value);" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-200">
-                <option value="CURRENT" ` + (state.congressFilter === 'CURRENT' ? 'selected' : '') + `>Current: ` + ordinalSuffix(meta.latestCongress) + ` (` + (congCounts[meta.latestCongress] || 0) + `)</option>
-                <option value="ALL" ` + (state.congressFilter === 'ALL' ? 'selected' : '') + `>All Congresses (` + state.data.bills.length + `)</option>
-                ` + meta.allCongresses.map(c => `<option value="` + c + `" ` + (String(state.congressFilter) === String(c) ? 'selected' : '') + `>` + ordinalSuffix(c) + ` (` + congressYears(c) + `) · ` + (congCounts[c] || 0) + `</option>`).join('') + `
+                <option value="CURRENT" ${state.congressFilter === 'CURRENT' ? 'selected' : ''}>Current: ${ordinalSuffix(meta.latestCongress)} (${congCounts[meta.latestCongress] || 0})</option>
+                <option value="ALL" ${state.congressFilter === 'ALL' ? 'selected' : ''}>All Congresses (${state.data.bills.length})</option>
+                ${meta.allCongresses.map(c => `<option value="${c}" ${String(state.congressFilter) === String(c) ? 'selected' : ''}>${ordinalSuffix(c)} (${congressYears(c)}) · ${congCounts[c] || 0}</option>`).join('')}
               </select>
             </div>
             <div class="md:col-span-2">
               <select onchange="state.chamberFilter = this.value; state.billsDisplayLimit = 60; render();" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-200">
-                <option value="ALL" ` + (state.chamberFilter === 'ALL' ? 'selected' : '') + `>All Chambers</option>
-                <option value="Senate" ` + (state.chamberFilter === 'Senate' ? 'selected' : '') + `>Senate (S. / S.Res.)</option>
-                <option value="House" ` + (state.chamberFilter === 'House' ? 'selected' : '') + `>House (H.R. / H.Res.)</option>
+                <option value="ALL" ${state.chamberFilter === 'ALL' ? 'selected' : ''}>All Chambers</option>
+                <option value="Senate" ${state.chamberFilter === 'Senate' ? 'selected' : ''}>Senate (S. / S.Res.)</option>
+                <option value="House" ${state.chamberFilter === 'House' ? 'selected' : ''}>House (H.R. / H.Res.)</option>
               </select>
             </div>
             <div class="md:col-span-2">
               <select onchange="state.stageFilter = this.value; state.billsDisplayLimit = 60; render();" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-200">
-                <option value="ALL" ` + (state.stageFilter === 'ALL' ? 'selected' : '') + `>All Stages</option>
-                <option value="enacted" ` + (state.stageFilter === 'enacted' ? 'selected' : '') + `>Enacted (Public Law)</option>
-                <option value="passed_chamber" ` + (state.stageFilter === 'passed_chamber' ? 'selected' : '') + `>Passed 1st Chamber</option>
-                <option value="calendar" ` + (state.stageFilter === 'calendar' ? 'selected' : '') + `>Calendar / Reported</option>
-                <option value="committee" ` + (state.stageFilter === 'committee' ? 'selected' : '') + `>In Committee</option>
+                <option value="ALL" ${state.stageFilter === 'ALL' ? 'selected' : ''}>All Stages</option>
+                <option value="enacted" ${state.stageFilter === 'enacted' ? 'selected' : ''}>Enacted (Public Law)</option>
+                <option value="passed_chamber" ${state.stageFilter === 'passed_chamber' ? 'selected' : ''}>Passed 1st Chamber</option>
+                <option value="calendar" ${state.stageFilter === 'calendar' ? 'selected' : ''}>Calendar / Reported</option>
+                <option value="committee" ${state.stageFilter === 'committee' ? 'selected' : ''}>In Committee</option>
               </select>
             </div>
             <div class="md:col-span-2">
               <select onchange="state.sortBy = this.value; state.billsDisplayLimit = 60; render();" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-200">
-                <option value="cosponsors_desc" ` + (state.sortBy === 'cosponsors_desc' ? 'selected' : '') + `>Most Cosponsors</option>
-                <option value="stage_desc" ` + (state.sortBy === 'stage_desc' ? 'selected' : '') + `>Furthest Stage</option>
-                <option value="action_desc" ` + (state.sortBy === 'action_desc' ? 'selected' : '') + `>Latest Action</option>
-                <option value="intro_desc" ` + (state.sortBy === 'intro_desc' ? 'selected' : '') + `>Recently Introduced</option>
-                <option value="pending_desc" ` + (state.sortBy === 'pending_desc' ? 'selected' : '') + `>Days Pending</option>
-                <option value="sheet_order" ` + (state.sortBy === 'sheet_order' ? 'selected' : '') + `>Default Order</option>
+                <option value="cosponsors_desc" ${state.sortBy === 'cosponsors_desc' ? 'selected' : ''}>Most Cosponsors</option>
+                <option value="stage_desc" ${state.sortBy === 'stage_desc' ? 'selected' : ''}>Furthest Stage</option>
+                <option value="action_desc" ${state.sortBy === 'action_desc' ? 'selected' : ''}>Latest Action</option>
+                <option value="intro_desc" ${state.sortBy === 'intro_desc' ? 'selected' : ''}>Recently Introduced</option>
+                <option value="pending_desc" ${state.sortBy === 'pending_desc' ? 'selected' : ''}>Days Pending</option>
+                <option value="sheet_order" ${state.sortBy === 'sheet_order' ? 'selected' : ''}>Default Order</option>
               </select>
             </div>
           </div>
@@ -1091,29 +1105,29 @@ window.addEventListener('DOMContentLoaded', function() {
           <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-800/80 text-xs">
             <div class="flex flex-wrap items-center gap-1.5">
               <span class="text-slate-400 mr-1">Theme:</span>
-              ` + themes.map(t => `
+              ${themes.map(t => `
                 <button
-                  onclick="state.themeFilter = '` + escapeJsArg(t) + `'; state.billsDisplayLimit = 60; render();"
-                  class="px-2.5 py-1 rounded-full transition ` + (state.themeFilter === t ? 'bg-blue-600 text-white font-medium' : 'bg-slate-800 text-slate-300 hover:bg-slate-700') + `"
-                >` + (t === 'ALL' ? 'All Themes' : escapeHtml(t)) + `</button>
-              `).join('') + `
+                  onclick="state.themeFilter = '${escapeJsArg(t)}'; state.billsDisplayLimit = 60; render();"
+                  class="px-2.5 py-1 rounded-full transition ${state.themeFilter === t ? 'bg-blue-600 text-white font-medium' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}"
+                >${t === 'ALL' ? 'All Themes' : escapeHtml(t)}</button>
+              `).join('')}
             </div>
             <div class="flex items-center gap-2">
               <button
                 onclick="state.supportFilter = state.supportFilter === 'ROLLCALL' ? 'ALL' : 'ROLLCALL'; state.billsDisplayLimit = 60; render();"
-                class="px-2.5 py-1 rounded-full border transition ` + (state.supportFilter === 'ROLLCALL' ? 'bg-emerald-600/30 border-emerald-400 text-emerald-200' : 'border-slate-700 text-slate-400 hover:text-slate-200') + `"
+                class="px-2.5 py-1 rounded-full border transition ${state.supportFilter === 'ROLLCALL' ? 'bg-emerald-600/30 border-emerald-400 text-emerald-200' : 'border-slate-700 text-slate-400 hover:text-slate-200'}"
               >Has Roll Call Vote</button>
               <button
                 onclick="state.supportFilter = state.supportFilter === 'COMPANION' ? 'ALL' : 'COMPANION'; state.billsDisplayLimit = 60; render();"
-                class="px-2.5 py-1 rounded-full border transition ` + (state.supportFilter === 'COMPANION' ? 'bg-indigo-600/30 border-indigo-400 text-indigo-200' : 'border-slate-700 text-slate-400 hover:text-slate-200') + `"
+                class="px-2.5 py-1 rounded-full border transition ${state.supportFilter === 'COMPANION' ? 'bg-indigo-600/30 border-indigo-400 text-indigo-200' : 'border-slate-700 text-slate-400 hover:text-slate-200'}"
               >Has Companion Bill</button>
-              <span class="text-slate-400 font-mono ml-1">` + bills.length + ` / ` + scoped.length + ` bills</span>
+              <span class="text-slate-400 font-mono ml-1">${bills.length} / ${scoped.length} bills</span>
             </div>
           </div>
         </div>
 
         <div id="bills-results-container" class="grid grid-cols-1 md:grid-cols-2 gap-4">
-          ` + renderBillCards(bills) + `
+          ${renderBillCards(bills)}
         </div>
       </div>
     `;
@@ -1144,53 +1158,53 @@ window.addEventListener('DOMContentLoaded', function() {
       <div class="space-y-4">
         <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h2 class="text-base font-bold text-white">Bicameral Companion Bill Pairs (` + pairs.length + ` Pairs · ` + (pairs.length * 2) + ` Bills)</h2>
+            <h2 class="text-base font-bold text-white">Bicameral Companion Bill Pairs (${pairs.length} Pairs · ${pairs.length * 2} Bills)</h2>
             <p class="text-xs text-slate-400 mt-0.5">Automatically matched across Senate and House versions within the same Congress.</p>
           </div>
         </div>
 
-        ` + (pairs.length === 0 ? '<div class="p-8 text-center bg-slate-900 border border-slate-800 rounded-xl text-slate-400">No bicameral companion bill pairs in the selected Congress yet.</div>' : `
+        ${pairs.length === 0 ? `<div class="p-8 text-center bg-slate-900 border border-slate-800 rounded-xl text-slate-400">No bicameral companion bill pairs in the selected Congress yet.</div>` : `
           <div class="space-y-3">
-            ` + pairs.map(p => `
+            ${pairs.map(p => `
               <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
                 <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-800">
                   <div>
-                    <span class="text-xs font-semibold uppercase tracking-wider text-indigo-400">` + escapeHtml(p.senate.congressOrd || '') + ` Congress · ` + escapeHtml(p.senate.theme) + `</span>
-                    <h3 class="text-base font-bold text-white">` + escapeHtml(p.senate.cleanTitle) + `</h3>
+                    <span class="text-xs font-semibold uppercase tracking-wider text-indigo-400">${escapeHtml(p.senate.congressOrd || '')} Congress · ${escapeHtml(p.senate.theme)}</span>
+                    <h3 class="text-base font-bold text-white">${escapeHtml(p.senate.cleanTitle)}</h3>
                   </div>
                   <div class="text-xs font-mono bg-slate-800 px-3 py-1 rounded-full text-slate-300">
-                    Combined Cosponsors: <strong class="text-white">` + (p.senate.cosponsorCount + p.house.cosponsorCount) + `</strong>
+                    Combined Cosponsors: <strong class="text-white">${p.senate.cosponsorCount + p.house.cosponsorCount}</strong>
                   </div>
                 </div>
 
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  ` + [p.senate, p.house].map(b => `
-                    <div onclick="openBillModal('` + escapeJsArg(b.id) + `')" class="cursor-pointer p-3.5 rounded-lg bg-slate-950/70 hover:bg-slate-800/70 border border-slate-800 transition">
+                  ${[p.senate, p.house].map(b => `
+                    <div onclick="openBillModal('${escapeJsArg(b.id)}')" class="cursor-pointer p-3.5 rounded-lg bg-slate-950/70 hover:bg-slate-800/70 border border-slate-800 transition">
                       <div class="flex items-center justify-between gap-2 mb-1.5">
-                        <span class="px-2 py-0.5 rounded text-xs font-bold ` + (b.chamber === 'Senate' ? 'bg-amber-500/20 text-amber-300' : 'bg-blue-500/20 text-blue-300') + `">` + escapeHtml(b.chamber) + `: ` + escapeHtml(b.shortNumber) + `</span>
-                        <span class="px-2 py-0.5 rounded text-[11px] border ` + STAGE_BADGES[b.stage.key] + `">` + escapeHtml(b.stage.label) + `</span>
+                        <span class="px-2 py-0.5 rounded text-xs font-bold ${b.chamber === 'Senate' ? 'bg-amber-500/20 text-amber-300' : 'bg-blue-500/20 text-blue-300'}">${escapeHtml(b.chamber)}: ${escapeHtml(b.shortNumber)}</span>
+                        <span class="px-2 py-0.5 rounded text-[11px] border ${STAGE_BADGES[b.stage.key]}">${escapeHtml(b.stage.label)}</span>
                       </div>
                       <div class="text-xs text-slate-300 mb-2">
-                        Sponsor: <strong class="text-white">` + escapeHtml(b.sponsor ? b.sponsor.displayName : 'Historical Record') + `</strong>
-                        ` + (b.sponsor ? partyBadge(b.sponsor.party, b.sponsor.state, b.sponsor.district) : '') + `
+                        Sponsor: <strong class="text-white">${escapeHtml(b.sponsor ? b.sponsor.displayName : 'Historical Record')}</strong>
+                        ${b.sponsor ? partyBadge(b.sponsor.party, b.sponsor.state, b.sponsor.district) : ''}
                       </div>
                       <div class="flex items-center justify-between text-[11px] text-slate-400">
-                        <span>Cosponsors: <strong class="text-slate-200">` + b.cosponsorCount + `</strong></span>
-                        <span>` + escapeHtml(b.latestActionDate || b.latestAction) + `</span>
+                        <span>Cosponsors: <strong class="text-slate-200">${b.cosponsorCount}</strong></span>
+                        <span>${escapeHtml(b.latestActionDate || b.latestAction)}</span>
                       </div>
                     </div>
-                  `).join('') + `
+                  `).join('')}
                 </div>
               </div>
-            `).join('') + `
+            `).join('')}
           </div>
-        `) + `
+        `}
       </div>
     `;
   };
   window.renderLegislatorRows = function(legs) {
     if (!legs || legs.length === 0) {
-      return '<div class="p-8 text-center text-slate-400">No legislators match your filter criteria.</div>';
+      return `<div class="p-8 text-center text-slate-400">No legislators match your filter criteria.</div>`;
     }
     const meta = computeCongressMetadata(state.data.bills, state.congressFilter);
     const ord = ordinalSuffix(meta.latestCongress);
@@ -1213,40 +1227,40 @@ window.addEventListener('DOMContentLoaded', function() {
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-800/70">
-            ` + legs.map((l, idx) => {
+            ${legs.map((l, idx) => {
               const sBills = getLegSponsoredList(l);
               const yea = l.yeaVotes || 0;
               const nay = l.nayVotes || 0;
               const score = typeof l.annualizedScore === 'number' ? l.annualizedScore.toFixed(1) : '—';
               return `
-                <tr onclick="openLegislatorModal('` + escapeJsArg(l.id) + `')" class="cursor-pointer hover:bg-slate-800/60 transition">
-                  <td class="py-3 px-4 font-mono text-xs text-slate-500">#` + (idx + 1) + `</td>
-                  <td class="py-3 px-4 font-semibold text-white hover:text-blue-400">` + escapeHtml(l.displayName) + `</td>
-                  <td class="py-3 px-4">` + partyBadge(l.party, l.state, l.district) + `</td>
-                  <td class="py-3 px-4 text-xs text-slate-300">` + escapeHtml(l.chamber) + `</td>
+                <tr onclick="openLegislatorModal('${escapeJsArg(l.id)}')" class="cursor-pointer hover:bg-slate-800/60 transition">
+                  <td class="py-3 px-4 font-mono text-xs text-slate-500">#${idx + 1}</td>
+                  <td class="py-3 px-4 font-semibold text-white hover:text-blue-400">${escapeHtml(l.displayName)}</td>
+                  <td class="py-3 px-4">${partyBadge(l.party, l.state, l.district)}</td>
+                  <td class="py-3 px-4 text-xs text-slate-300">${escapeHtml(l.chamber)}</td>
                   <td class="py-3 px-4 text-center text-xs">
-                    ` + (l.caucusStatus === 'Co-Chair' ? '<span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 font-semibold">Co-Chair</span>' : (l.caucusStatus === 'Member' ? '<span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Member</span>' : '<span class="text-slate-500">—</span>')) + `
+                    ${l.caucusStatus === 'Co-Chair' ? `<span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 font-semibold">Co-Chair</span>` : (l.caucusStatus === 'Member' ? `<span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Member</span>` : `<span class="text-slate-500">—</span>`)}
                   </td>
-                  <td class="py-3 px-4 text-center">` + gradeBadgeHtml(l.grade) + `</td>
-                  <td class="py-3 px-4 text-center font-mono text-xs ` + (Number(score) > 0 ? 'text-blue-300 font-semibold' : 'text-slate-500') + `">` + score + `</td>
-                  <td class="py-3 px-4 text-center font-mono ` + (l.sponsoredCount > 0 ? 'text-emerald-400 font-bold' : 'text-slate-500') + `">` + l.sponsoredCount + `</td>
-                  <td class="py-3 px-4 text-center font-mono ` + (l.cosponsoredCount > 0 ? 'text-blue-300' : 'text-slate-500') + `">` + l.cosponsoredCount + `</td>
+                  <td class="py-3 px-4 text-center">${gradeBadgeHtml(l.grade)}</td>
+                  <td class="py-3 px-4 text-center font-mono text-xs ${Number(score) > 0 ? 'text-blue-300 font-semibold' : 'text-slate-500'}">${score}</td>
+                  <td class="py-3 px-4 text-center font-mono ${l.sponsoredCount > 0 ? 'text-emerald-400 font-bold' : 'text-slate-500'}">${l.sponsoredCount}</td>
+                  <td class="py-3 px-4 text-center font-mono ${l.cosponsoredCount > 0 ? 'text-blue-300' : 'text-slate-500'}">${l.cosponsoredCount}</td>
                   <td class="py-3 px-4 text-center font-mono text-xs">
-                    <span class="text-emerald-400">` + yea + `Y</span> / <span class="` + (nay > 0 ? 'text-red-400 font-bold' : 'text-slate-500') + `">` + nay + `N</span>
+                    <span class="text-emerald-400">${yea}Y</span> / <span class="${nay > 0 ? 'text-red-400 font-bold' : 'text-slate-500'}">${nay}N</span>
                   </td>
                   <td class="py-3 px-4">
-                    ` + (sBills.length === 0 ? `<span class="text-xs text-slate-500 italic">` + (l.cosponsoredCount > 0 ? (l.cosponsoredCount + ' cosponsored') : 'Click for advocacy asks') + `</span>` : `
+                    ${sBills.length === 0 ? `<span class="text-xs text-slate-500 italic">${l.cosponsoredCount > 0 ? `${l.cosponsoredCount} cosponsored` : 'Click for advocacy asks'}</span>` : `
                       <div class="flex flex-wrap gap-1">
-                        ` + sBills.slice(0, 4).map(item => `
-                          <span onclick="event.stopPropagation(); openBillModal('` + escapeJsArg(formatLegSponsoredKey(item)) + `')" class="px-1.5 py-0.5 rounded text-[11px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/30">` + escapeHtml(item.congress && item.congress < meta.latestCongress ? ('[' + ordinalSuffix(item.congress) + '] ') : '') + escapeHtml(formatLegSponsoredLabel(item)) + `</span>
-                        `).join('') + `
-                        ` + (sBills.length > 4 ? `<span class="text-[11px] text-slate-500">+` + (sBills.length - 4) + ` more</span>` : '') + `
+                        ${sBills.slice(0, 4).map(item => `
+                          <span onclick="event.stopPropagation(); openBillModal('${escapeJsArg(formatLegSponsoredKey(item))}')" class="px-1.5 py-0.5 rounded text-[11px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/30">${escapeHtml(item.congress && item.congress < meta.latestCongress ? `[${ordinalSuffix(item.congress)}] ` : '')}${escapeHtml(formatLegSponsoredLabel(item))}</span>
+                        `).join('')}
+                        ${sBills.length > 4 ? `<span class="text-[11px] text-slate-500">+${sBills.length - 4} more</span>` : ''}
                       </div>
-                    `) + `
+                    `}
                   </td>
                 </tr>
               `;
-            }).join('') + `
+            }).join('')}
           </tbody>
         </table>
       </div>
@@ -1260,21 +1274,21 @@ window.addEventListener('DOMContentLoaded', function() {
 
     return `
       <div class="space-y-4">
-        ` + window.renderAddressLookupCard() + `
+        ${window.renderAddressLookupCard()}
         <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 class="text-base font-bold text-white">Congressional Support Scorecard & Constituent Lookup (` + state.data.totalLegislators + ` Lawmakers)</h2>
-              <p class="text-xs text-slate-400">Ranked by annualized Taiwan support score across sponsored bills, cosponsorships, roll call votes, and caucus membership (` + activeCount + ` active · ` + zeroCount + ` at 0 bills).</p>
+              <h2 class="text-base font-bold text-white">Congressional Support Scorecard & Constituent Lookup (${state.data.totalLegislators} Lawmakers)</h2>
+              <p class="text-xs text-slate-400">Ranked by annualized Taiwan support score across sponsored bills, cosponsorships, roll call votes, and caucus membership (${activeCount} active · ${zeroCount} at 0 bills).</p>
             </div>
-            <span id="legislators-count-badge" class="text-xs font-mono text-slate-300 bg-slate-950 border border-slate-800 px-3 py-1 rounded-full">Showing ` + legs.length + ` of ` + state.data.totalLegislators + ` lawmakers</span>
+            <span id="legislators-count-badge" class="text-xs font-mono text-slate-300 bg-slate-950 border border-slate-800 px-3 py-1 rounded-full">Showing ${legs.length} of ${state.data.totalLegislators} lawmakers</span>
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 pt-1">
             <div class="sm:col-span-4">
               <input
                 type="text"
-                value="` + escapeHtml(state.legSearch) + `"
+                value="${escapeHtml(state.legSearch)}"
                 oninput="state.legSearch = this.value; renderLegislatorTableOnly();"
                 placeholder="Search by lawmaker name, state (e.g. WA, CA), or bill..."
                 class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
@@ -1282,32 +1296,32 @@ window.addEventListener('DOMContentLoaded', function() {
             </div>
             <div class="sm:col-span-2">
               <select onchange="state.legStateFilter = this.value; render();" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-200">
-                ` + states.map(st => `<option value="` + st + `" ` + (state.legStateFilter === st ? 'selected' : '') + `>` + (st === 'ALL' ? 'All States' : 'State: ' + st) + `</option>`).join('') + `
+                ${states.map(st => `<option value="${st}" ${state.legStateFilter === st ? 'selected' : ''}>${st === 'ALL' ? 'All States' : 'State: ' + st}</option>`).join('')}
               </select>
             </div>
             <div class="sm:col-span-2">
               <select onchange="state.legChamberFilter = this.value; render();" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-200">
-                <option value="ALL" ` + (state.legChamberFilter === 'ALL' ? 'selected' : '') + `>Both Chambers</option>
-                <option value="Senate" ` + (state.legChamberFilter === 'Senate' ? 'selected' : '') + `>Senate</option>
-                <option value="House" ` + (state.legChamberFilter === 'House' ? 'selected' : '') + `>House</option>
+                <option value="ALL" ${state.legChamberFilter === 'ALL' ? 'selected' : ''}>Both Chambers</option>
+                <option value="Senate" ${state.legChamberFilter === 'Senate' ? 'selected' : ''}>Senate</option>
+                <option value="House" ${state.legChamberFilter === 'House' ? 'selected' : ''}>House</option>
               </select>
             </div>
             <div class="sm:col-span-2">
               <select onchange="state.legPartyFilter = this.value; render();" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-200">
-                <option value="ALL" ` + (state.legPartyFilter === 'ALL' ? 'selected' : '') + `>All Parties</option>
-                <option value="R" ` + (state.legPartyFilter === 'R' ? 'selected' : '') + `>Republican (R)</option>
-                <option value="D" ` + (state.legPartyFilter === 'D' ? 'selected' : '') + `>Democratic (D)</option>
-                <option value="I" ` + (state.legPartyFilter === 'I' ? 'selected' : '') + `>Independent (I)</option>
+                <option value="ALL" ${state.legPartyFilter === 'ALL' ? 'selected' : ''}>All Parties</option>
+                <option value="R" ${state.legPartyFilter === 'R' ? 'selected' : ''}>Republican (R)</option>
+                <option value="D" ${state.legPartyFilter === 'D' ? 'selected' : ''}>Democratic (D)</option>
+                <option value="I" ${state.legPartyFilter === 'I' ? 'selected' : ''}>Independent (I)</option>
               </select>
             </div>
             <div class="sm:col-span-2">
               <select onchange="state.legGradeFilter = this.value; render();" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-200">
-                <option value="ALL" ` + (state.legGradeFilter === 'ALL' ? 'selected' : '') + `>All Grades</option>
-                <option value="A" ` + (state.legGradeFilter === 'A' ? 'selected' : '') + `>Grade A</option>
-                <option value="B" ` + (state.legGradeFilter === 'B' ? 'selected' : '') + `>Grade B</option>
-                <option value="C" ` + (state.legGradeFilter === 'C' ? 'selected' : '') + `>Grade C</option>
-                <option value="D" ` + (state.legGradeFilter === 'D' ? 'selected' : '') + `>Grade D</option>
-                <option value="F" ` + (state.legGradeFilter === 'F' ? 'selected' : '') + `>Grade F</option>
+                <option value="ALL" ${state.legGradeFilter === 'ALL' ? 'selected' : ''}>All Grades</option>
+                <option value="A" ${state.legGradeFilter === 'A' ? 'selected' : ''}>Grade A</option>
+                <option value="B" ${state.legGradeFilter === 'B' ? 'selected' : ''}>Grade B</option>
+                <option value="C" ${state.legGradeFilter === 'C' ? 'selected' : ''}>Grade C</option>
+                <option value="D" ${state.legGradeFilter === 'D' ? 'selected' : ''}>Grade D</option>
+                <option value="F" ${state.legGradeFilter === 'F' ? 'selected' : ''}>Grade F</option>
               </select>
             </div>
           </div>
@@ -1315,21 +1329,21 @@ window.addEventListener('DOMContentLoaded', function() {
           <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80 text-xs">
             <div class="flex flex-wrap items-center gap-2">
               <span class="text-slate-400">Caucus:</span>
-              <button onclick="state.legCaucusFilter = 'ALL'; render();" class="px-2.5 py-1 rounded-full transition ` + (state.legCaucusFilter === 'ALL' ? 'bg-blue-600 text-white font-medium' : 'bg-slate-800 text-slate-300 hover:bg-slate-700') + `">All Members</button>
-              <button onclick="state.legCaucusFilter = 'MEMBER'; render();" class="px-2.5 py-1 rounded-full transition ` + (state.legCaucusFilter === 'MEMBER' ? 'bg-emerald-600 text-white font-medium' : 'bg-slate-800 text-slate-300 hover:bg-slate-700') + `">Taiwan Caucus</button>
-              <button onclick="state.legCaucusFilter = 'NON_MEMBER'; render();" class="px-2.5 py-1 rounded-full transition ` + (state.legCaucusFilter === 'NON_MEMBER' ? 'bg-amber-600 text-white font-medium' : 'bg-slate-800 text-slate-300 hover:bg-slate-700') + `">Non-Caucus</button>
+              <button onclick="state.legCaucusFilter = 'ALL'; render();" class="px-2.5 py-1 rounded-full transition ${state.legCaucusFilter === 'ALL' ? 'bg-blue-600 text-white font-medium' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}">All Members</button>
+              <button onclick="state.legCaucusFilter = 'MEMBER'; render();" class="px-2.5 py-1 rounded-full transition ${state.legCaucusFilter === 'MEMBER' ? 'bg-emerald-600 text-white font-medium' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}">Taiwan Caucus</button>
+              <button onclick="state.legCaucusFilter = 'NON_MEMBER'; render();" class="px-2.5 py-1 rounded-full transition ${state.legCaucusFilter === 'NON_MEMBER' ? 'bg-amber-600 text-white font-medium' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}">Non-Caucus</button>
             </div>
             <div class="flex flex-wrap items-center gap-2">
               <span class="text-slate-400">Activity:</span>
-              <button onclick="state.legActivityFilter = 'ALL'; render();" class="px-2.5 py-1 rounded-full transition ` + (state.legActivityFilter === 'ALL' ? 'bg-blue-600 text-white font-medium' : 'bg-slate-800 text-slate-300 hover:bg-slate-700') + `">All (` + state.data.totalLegislators + `)</button>
-              <button onclick="state.legActivityFilter = 'ACTIVE'; render();" class="px-2.5 py-1 rounded-full transition ` + (state.legActivityFilter === 'ACTIVE' ? 'bg-blue-600 text-white font-medium' : 'bg-slate-800 text-slate-300 hover:bg-slate-700') + `">1+ Bills (` + activeCount + `)</button>
-              <button onclick="state.legActivityFilter = 'ZERO'; render();" class="px-2.5 py-1 rounded-full transition ` + (state.legActivityFilter === 'ZERO' ? 'bg-blue-600 text-white font-medium' : 'bg-slate-800 text-slate-300 hover:bg-slate-700') + `">0 Bills (` + zeroCount + `)</button>
+              <button onclick="state.legActivityFilter = 'ALL'; render();" class="px-2.5 py-1 rounded-full transition ${state.legActivityFilter === 'ALL' ? 'bg-blue-600 text-white font-medium' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}">All (${state.data.totalLegislators})</button>
+              <button onclick="state.legActivityFilter = 'ACTIVE'; render();" class="px-2.5 py-1 rounded-full transition ${state.legActivityFilter === 'ACTIVE' ? 'bg-blue-600 text-white font-medium' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}">1+ Bills (${activeCount})</button>
+              <button onclick="state.legActivityFilter = 'ZERO'; render();" class="px-2.5 py-1 rounded-full transition ${state.legActivityFilter === 'ZERO' ? 'bg-blue-600 text-white font-medium' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}">0 Bills (${zeroCount})</button>
             </div>
           </div>
         </div>
 
         <div id="legislators-table-container" class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
-          ` + window.renderLegislatorRows(legs) + `
+          ${window.renderLegislatorRows(legs)}
         </div>
       </div>
     `;
@@ -1341,7 +1355,7 @@ window.addEventListener('DOMContentLoaded', function() {
     if (container) container.innerHTML = window.renderLegislatorRows(legs);
     const badge = document.getElementById('legislators-count-badge');
     if (badge && state.data) {
-      badge.textContent = 'Showing ' + legs.length + ' of ' + state.data.totalLegislators + ' lawmakers';
+      badge.textContent = `Showing ${legs.length} of ${state.data.totalLegislators} lawmakers`;
     }
   };
   window.renderDashboardTab = function() {
@@ -1375,78 +1389,79 @@ window.addEventListener('DOMContentLoaded', function() {
           <h3 class="text-sm font-bold uppercase tracking-wider text-slate-300 mb-1">Legislative Pipeline Progression</h3>
           <p class="text-xs text-slate-400 mb-4">Click any stage to filter bills in the Explorer.</p>
           <div class="space-y-3.5">
-            ` + stages.map(s => {
+            ${stages.map(s => {
               const matched = bills.filter(b => b.stage.key === s.key);
               const pct = Math.round((matched.length / totalCount) * 100);
               return `
-                <div onclick="state.stageFilter = '` + s.key + `'; state.activeTab = 'explorer'; render();" class="cursor-pointer group">
+                <div onclick="state.stageFilter = '${s.key}'; state.activeTab = 'explorer'; render();" class="cursor-pointer group">
                   <div class="flex justify-between text-xs mb-1">
-                    <span class="font-semibold text-slate-200 group-hover:text-blue-400 transition">` + escapeHtml(s.label) + `</span>
-                    <span class="font-mono text-slate-400">` + matched.length + ` bills (` + pct + `%)</span>
+                    <span class="font-semibold text-slate-200 group-hover:text-blue-400 transition">${escapeHtml(s.label)}</span>
+                    <span class="font-mono text-slate-400">${matched.length} bills (${pct}%)</span>
                   </div>
                   <div class="w-full h-3 bg-slate-800 rounded-full overflow-hidden">
-                    <div style="width:` + Math.max(pct, 4) + `%" class="` + s.color + ` h-full rounded-full"></div>
+                    <div style="width:${Math.max(pct, 4)}%" class="${s.color} h-full rounded-full"></div>
                   </div>
                 </div>
               `;
-            }).join('') + `
+            }).join('')}
           </div>
         </div>
+
         <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
           <h3 class="text-sm font-bold uppercase tracking-wider text-slate-300 mb-1">Bills by Strategic Policy Theme</h3>
           <p class="text-xs text-slate-400 mb-4">Click any policy category to filter bills.</p>
           <div class="space-y-3">
-            ` + Object.entries(themeCounts).sort((a, b) => b[1] - a[1]).map(([theme, count]) => {
+            ${Object.entries(themeCounts).sort((a, b) => b[1] - a[1]).map(([theme, count]) => {
               const pct = Math.round((count / totalCount) * 100);
               return `
-                <div onclick="state.themeFilter = '` + escapeJsArg(theme) + `'; state.activeTab = 'explorer'; render();" class="cursor-pointer group">
+                <div onclick="state.themeFilter = '${escapeJsArg(theme)}'; state.activeTab = 'explorer'; render();" class="cursor-pointer group">
                   <div class="flex justify-between text-xs mb-1">
-                    <span class="font-medium text-slate-200 group-hover:text-blue-400">` + escapeHtml(theme) + `</span>
-                    <span class="font-mono text-slate-400">` + count + ` bills (` + pct + `%)</span>
+                    <span class="font-medium text-slate-200 group-hover:text-blue-400">${escapeHtml(theme)}</span>
+                    <span class="font-mono text-slate-400">${count} bills (${pct}%)</span>
                   </div>
                   <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
-                    <div style="width:` + pct + `%" class="bg-indigo-500 h-full rounded-full"></div>
+                    <div style="width:${pct}%" class="bg-indigo-500 h-full rounded-full"></div>
                   </div>
                 </div>
               `;
-            }).join('') + `
+            }).join('')}
           </div>
         </div>
 
         <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
           <h3 class="text-sm font-bold uppercase tracking-wider text-slate-300 mb-3">Highest Cosponsor Momentum</h3>
           <div class="space-y-2.5">
-            ` + topBills.map(b => {
+            ${topBills.map(b => {
               const maxC = (topBills[0] && topBills[0].cosponsorCount) || 1;
               const w = Math.max(Math.round((b.cosponsorCount / maxC) * 100), 4);
               return `
-                <div onclick="openBillModal('` + escapeJsArg(b.id) + `')" class="cursor-pointer group">
+                <div onclick="openBillModal('${escapeJsArg(b.id)}')" class="cursor-pointer group">
                   <div class="flex justify-between text-xs mb-1">
-                    <span class="text-slate-200 group-hover:text-blue-400 truncate max-w-[75%]"><strong>` + escapeHtml(b.shortNumber) + `</strong> — ` + escapeHtml(b.cleanTitle) + `</span>
-                    <span class="font-mono text-slate-300">` + b.cosponsorCount + ` cosponsors</span>
+                    <span class="text-slate-200 group-hover:text-blue-400 truncate max-w-[75%]"><strong>${escapeHtml(b.shortNumber)}</strong> — ${escapeHtml(b.cleanTitle)}</span>
+                    <span class="font-mono text-slate-300">${b.cosponsorCount} cosponsors</span>
                   </div>
                   <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
-                    <div style="width:` + w + `%" class="bg-gradient-to-r from-indigo-500 via-blue-500 to-emerald-500 h-full"></div>
+                    <div style="width:${w}%" class="bg-gradient-to-r from-indigo-500 via-blue-500 to-emerald-500 h-full"></div>
                   </div>
                 </div>
               `;
-            }).join('') + `
+            }).join('')}
           </div>
         </div>
 
         <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
           <h3 class="text-sm font-bold uppercase tracking-wider text-slate-300 mb-1">Most Active State Delegations</h3>
-          <p class="text-xs text-slate-400 mb-3">Total sponsorships & cosponsorships across all ` + bills.length + ` tracked bills by state.</p>
+          <p class="text-xs text-slate-400 mb-3">Total sponsorships & cosponsorships across all ${bills.length} tracked bills by state.</p>
           <div class="grid grid-cols-2 gap-2.5">
-            ` + topStates.map(([st, info], i) => `
-              <div onclick="state.legStateFilter = '` + escapeJsArg(st) + `'; state.activeTab = 'legislators'; render();" class="cursor-pointer p-2.5 rounded-lg bg-slate-950/60 hover:bg-slate-800 border border-slate-800 flex items-center justify-between transition">
+            ${topStates.map(([st, info], i) => `
+              <div onclick="state.legStateFilter = '${escapeJsArg(st)}'; state.activeTab = 'legislators'; render();" class="cursor-pointer p-2.5 rounded-lg bg-slate-950/60 hover:bg-slate-800 border border-slate-800 flex items-center justify-between transition">
                 <div class="flex items-center gap-2">
-                  <span class="text-xs font-mono text-slate-500">#` + (i + 1) + `</span>
-                  <span class="font-bold text-sm text-white">` + escapeHtml(st) + `</span>
+                  <span class="text-xs font-mono text-slate-500">#${i + 1}</span>
+                  <span class="font-bold text-sm text-white">${escapeHtml(st)}</span>
                 </div>
-                <span class="text-xs font-mono text-blue-400">` + info.bills + ` actions</span>
+                <span class="text-xs font-mono text-blue-400">${info.bills} actions</span>
               </div>
-            `).join('') + `
+            `).join('')}
           </div>
         </div>
       </div>
@@ -1490,12 +1505,12 @@ window.addEventListener('DOMContentLoaded', function() {
       <div class="px-6 py-4 bg-slate-800/80 border-b border-slate-700 flex items-start justify-between gap-4">
         <div>
           <div class="flex flex-wrap items-center gap-2 mb-1.5">
-            <span class="px-2.5 py-0.5 rounded-md text-xs font-bold bg-blue-600 text-white">` + escapeHtml(bill.billNumber) + `</span>
-            <span class="px-2 py-0.5 rounded text-xs font-medium border ` + STAGE_BADGES[bill.stage.key] + `">` + escapeHtml(bill.stage.label) + `</span>
-            <span class="px-2 py-0.5 rounded text-xs bg-slate-700/80 text-slate-300">` + escapeHtml(bill.theme) + `</span>
-            ` + ((bill.houseRollCall || bill.senateRollCall) ? '<span class="px-2 py-0.5 rounded text-xs bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Recorded Roll Call Vote</span>' : '') + `
+            <span class="px-2.5 py-0.5 rounded-md text-xs font-bold bg-blue-600 text-white">${escapeHtml(bill.billNumber)}</span>
+            <span class="px-2.5 py-0.5 rounded text-xs font-medium border ${STAGE_BADGES[bill.stage.key]}">${escapeHtml(bill.stage.label)}</span>
+            <span class="px-2.5 py-0.5 rounded text-xs bg-slate-700/80 text-slate-300">${escapeHtml(bill.theme)}</span>
+            ${(bill.houseRollCall || bill.senateRollCall) ? `<span class="px-2.5 py-0.5 rounded text-xs bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Recorded Roll Call Vote</span>` : ''}
           </div>
-          <h2 class="text-lg font-bold text-white leading-snug">` + escapeHtml(bill.title) + `</h2>
+          <h2 class="text-lg font-bold text-white leading-snug">${escapeHtml(bill.title)}</h2>
         </div>
         <button onclick="closeModal()" class="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-700/60 transition">✕</button>
       </div>
@@ -1504,68 +1519,68 @@ window.addEventListener('DOMContentLoaded', function() {
         <div class="bg-slate-800/50 border border-slate-700/70 rounded-lg p-4">
           <div class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">Legislative Progress Pipeline</div>
           <div class="grid grid-cols-4 gap-2">
-            ` + steps.map(s => {
+            ${steps.map(s => {
               const active = bill.stage.step >= s.step;
               const current = bill.stage.step === s.step;
               return `
                 <div class="flex flex-col">
-                  <div class="h-2 rounded-full mb-2 ` + (active ? (bill.stage.step === 4 ? 'bg-emerald-500' : 'bg-blue-500') : 'bg-slate-700') + `"></div>
-                  <span class="text-xs ` + (current ? 'text-white font-semibold' : (active ? 'text-slate-300' : 'text-slate-500')) + `">` + s.step + `. ` + escapeHtml(s.label) + `</span>
+                  <div class="h-2 rounded-full mb-2 ${active ? (bill.stage.step === 4 ? 'bg-emerald-500' : 'bg-blue-500') : 'bg-slate-700'}"></div>
+                  <span class="text-xs ${current ? 'text-white font-semibold' : (active ? 'text-slate-300' : 'text-slate-500')}">${s.step}. ${escapeHtml(s.label)}</span>
                 </div>
               `;
-            }).join('') + `
+            }).join('')}
           </div>
           <div class="mt-3 pt-3 border-t border-slate-700/60 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
-            <div><span class="text-slate-400">Latest Action` + (bill.latestActionDate ? (' (' + escapeHtml(bill.latestActionDate) + ')') : '') + `:</span> ` + escapeHtml(bill.latestAction) + `</div>
-            <div class="font-mono text-slate-400">` + (bill.dateIntroduced ? ('Introduced: ' + escapeHtml(bill.dateIntroduced) + ' · ') : '') + (bill.daysPending > 0 ? (bill.daysPending + ' days pending') : (escapeHtml(bill.congressOrd || '') + ' Congress')) + `</div>
+            <div><span class="text-slate-400">Latest Action${bill.latestActionDate ? ` (${escapeHtml(bill.latestActionDate)})` : ''}:</span> ${escapeHtml(bill.latestAction)}</div>
+            <div class="font-mono text-slate-400">${bill.dateIntroduced ? `Introduced: ${escapeHtml(bill.dateIntroduced)} · ` : ''}${bill.daysPending > 0 ? `${bill.daysPending} days pending` : `${escapeHtml(bill.congressOrd || '')} Congress`}</div>
           </div>
         </div>
 
         <div>
           <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">Summary & Policy Impact</h3>
-          <p class="text-slate-200 leading-relaxed bg-slate-800/30 border border-slate-800 rounded-lg p-3.5">` + escapeHtml(modalSummary) + `</p>
+          <p class="text-slate-200 leading-relaxed bg-slate-800/30 border border-slate-800 rounded-lg p-3.5">${escapeHtml(modalSummary)}</p>
         </div>
 
-        ` + (companion ? `
+        ${companion ? `
           <div class="bg-indigo-950/30 border border-indigo-500/30 rounded-lg p-3.5 flex items-center justify-between gap-4">
             <div>
-              <div class="text-xs font-semibold text-indigo-300 uppercase tracking-wider">Bicameral Companion Bill (` + escapeHtml(companion.chamber) + `)</div>
-              <div class="text-sm font-semibold text-white mt-0.5">` + escapeHtml(companion.billNumber) + ` — ` + escapeHtml(companion.title) + `</div>
-              <div class="text-xs text-slate-400 mt-0.5">Sponsor: ` + escapeHtml(companion.sponsor ? companion.sponsor.displayName : 'N/A') + ` · ` + companion.cosponsorCount + ` cosponsors · Stage: ` + escapeHtml(companion.stage.label) + `</div>
+              <div class="text-xs font-semibold text-indigo-300 uppercase tracking-wider">Bicameral Companion Bill (${escapeHtml(companion.chamber)})</div>
+              <div class="text-sm font-semibold text-white mt-0.5">${escapeHtml(companion.billNumber)} — ${escapeHtml(companion.title)}</div>
+              <div class="text-xs text-slate-400 mt-0.5">Sponsor: ${escapeHtml(companion.sponsor ? companion.sponsor.displayName : 'N/A')} · ${companion.cosponsorCount} cosponsors · Stage: ${escapeHtml(companion.stage.label)}</div>
             </div>
-            <button onclick="openBillModal('` + escapeJsArg(companion.id) + `')" class="shrink-0 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition">
-              Inspect ` + escapeHtml(companion.shortNumber) + ` →
+            <button onclick="openBillModal('${escapeJsArg(companion.id)}')" class="shrink-0 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition">
+              Inspect ${escapeHtml(companion.shortNumber)} →
             </button>
           </div>
-        ` : '') + `
+        ` : ''}
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div class="bg-slate-800/40 border border-slate-700/60 rounded-lg p-3.5">
             <div class="text-xs text-slate-400 uppercase font-semibold mb-1.5">Primary Sponsor</div>
-            ` + (bill.sponsor && bill.sponsor.id ? `
+            ${bill.sponsor && bill.sponsor.id ? `
               <div class="flex items-center justify-between gap-2">
-                <button onclick="openLegislatorModal('` + escapeJsArg(bill.sponsor.id) + `')" class="text-left font-semibold text-white hover:text-blue-400 transition">
-                  ` + escapeHtml(bill.sponsor.displayName) + `
+                <button onclick="openLegislatorModal('${escapeJsArg(bill.sponsor.id)}')" class="text-left font-semibold text-white hover:text-blue-400 transition">
+                  ${escapeHtml(bill.sponsor.displayName)}
                 </button>
-                ` + partyBadge(bill.sponsor.party, bill.sponsor.state, bill.sponsor.district) + `
+                ${partyBadge(bill.sponsor.party, bill.sponsor.state, bill.sponsor.district)}
               </div>
             ` : (bill.sponsor ? `
               <div class="flex items-center justify-between gap-2">
                 <div class="flex items-center gap-2">
-                  <span class="font-semibold text-slate-200">` + escapeHtml(bill.sponsor.displayName) + `</span>
+                  <span class="font-semibold text-slate-200">${escapeHtml(bill.sponsor.displayName)}</span>
                   <span class="px-1.5 py-0.5 rounded text-[10px] bg-slate-700 text-slate-300">Former</span>
                 </div>
-                ` + partyBadge(bill.sponsor.party, bill.sponsor.state, bill.sponsor.district) + `
+                ${partyBadge(bill.sponsor.party, bill.sponsor.state, bill.sponsor.district)}
               </div>
-            ` : `<span class="text-slate-400 text-xs">Historical benchmark bill (` + escapeHtml(bill.congressOrd || '') + ` Congress)</span>`)) + `
+            ` : `<span class="text-slate-400 text-xs">Historical benchmark bill (${escapeHtml(bill.congressOrd || '')} Congress)</span>`)}
           </div>
 
           <div class="bg-slate-800/40 border border-slate-700/60 rounded-lg p-3.5">
             <div class="text-xs text-slate-400 uppercase font-semibold mb-1.5">Support & Roll Call Votes</div>
             <div class="flex flex-wrap items-center gap-2 text-xs">
-              <span class="px-2.5 py-1 rounded bg-slate-900 text-slate-200 font-semibold">` + bill.cosponsorCount + ` Cosponsors</span>
-              ` + (bill.houseRollCall ? `<span class="px-2.5 py-1 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono">House Roll Call: ` + escapeHtml(bill.houseRollCall) + `</span>` : '') + `
-              ` + (bill.senateRollCall ? `<span class="px-2.5 py-1 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-mono">Senate Roll Call: ` + escapeHtml(bill.senateRollCall) + `</span>` : '') + `
+              <span class="px-2.5 py-1 rounded bg-slate-900 text-slate-200 font-semibold">${bill.cosponsorCount} Cosponsors</span>
+              ${bill.houseRollCall ? `<span class="px-2.5 py-1 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono">House Roll Call: ${escapeHtml(bill.houseRollCall)}</span>` : ''}
+              ${bill.senateRollCall ? `<span class="px-2.5 py-1 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-mono">Senate Roll Call: ${escapeHtml(bill.senateRollCall)}</span>` : ''}
             </div>
             <div class="text-[11px] text-slate-400 mt-1.5">View full cosponsor & roll call vote details on Congress.gov.</div>
           </div>
@@ -1573,8 +1588,8 @@ window.addEventListener('DOMContentLoaded', function() {
       </div>
 
       <div class="px-6 py-3.5 bg-slate-800/90 border-t border-slate-700 flex flex-wrap items-center justify-between gap-3 text-xs">
-        <span class="text-slate-400">` + (bill.dateIntroduced ? ('Introduced: ' + escapeHtml(bill.dateIntroduced)) : (escapeHtml(bill.congressOrd || '') + ' Congress')) + (bill.daysPending > 0 ? (' · ' + bill.daysPending + ' days pending') : '') + `</span>
-        <a href="` + escapeHtml(bill.link) + `" target="_blank" rel="noopener" class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition">
+        <span class="text-slate-400">${bill.dateIntroduced ? `Introduced: ${escapeHtml(bill.dateIntroduced)}` : `${escapeHtml(bill.congressOrd || '')} Congress`}${bill.daysPending > 0 ? ` · ${bill.daysPending} days pending` : ''}</span>
+        <a href="${escapeHtml(bill.link)}" target="_blank" rel="noopener" class="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium transition">
           View on Congress.gov ↗
         </a>
       </div>
@@ -1609,13 +1624,13 @@ window.addEventListener('DOMContentLoaded', function() {
       <div class="px-6 py-4 bg-slate-800/80 border-b border-slate-700 flex items-start justify-between gap-4">
         <div>
           <div class="flex flex-wrap items-center gap-2 mb-1">
-            ` + partyBadge(leg.party, leg.state, leg.district) + `
-            <span class="px-2 py-0.5 rounded text-xs bg-slate-700 text-slate-300">` + escapeHtml(leg.chamber) + `</span>
-            ` + (leg.grade && leg.grade !== 'N/A' ? `<span class="text-xs text-slate-300">Grade: ` + gradeBadgeHtml(leg.grade) + `</span>` : '') + `
-            ` + (leg.caucusStatus && leg.caucusStatus !== 'No' ? `<span class="px-2 py-0.5 rounded text-xs bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Taiwan Caucus: ` + escapeHtml(leg.caucusStatus) + `</span>` : '') + `
+            ${partyBadge(leg.party, leg.state, leg.district)}
+            <span class="px-2 py-0.5 rounded text-xs bg-slate-700 text-slate-300">${escapeHtml(leg.chamber)}</span>
+            ${leg.grade && leg.grade !== 'N/A' ? `<span class="text-xs text-slate-300">Grade: ${gradeBadgeHtml(leg.grade)}</span>` : ''}
+            ${leg.caucusStatus && leg.caucusStatus !== 'No' ? `<span class="px-2 py-0.5 rounded text-xs bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Taiwan Caucus: ${escapeHtml(leg.caucusStatus)}</span>` : ''}
           </div>
-          <h2 class="text-lg font-bold text-white">` + escapeHtml(leg.displayName) + `</h2>
-          <p class="text-xs text-slate-400 mt-0.5">Annualized Score: <strong class="text-blue-300">` + score + `</strong> · Raw Score: <strong class="text-white">` + rawSc + `</strong>` + (leg.yearsInOffice ? (' · Years in Office: ' + leg.yearsInOffice) : '') + `</p>
+          <h2 class="text-lg font-bold text-white">${escapeHtml(leg.displayName)}</h2>
+          <p class="text-xs text-slate-400 mt-0.5">Annualized Score: <strong class="text-blue-300">${score}</strong> · Raw Score: <strong class="text-white">${rawSc}</strong>${leg.yearsInOffice ? ` · Years in Office: ${leg.yearsInOffice}` : ''}</p>
         </div>
         <button onclick="closeModal()" class="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-700/60 transition">✕</button>
       </div>
@@ -1624,52 +1639,52 @@ window.addEventListener('DOMContentLoaded', function() {
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div class="bg-slate-800/50 border border-slate-700/70 rounded-lg p-3">
             <div class="text-[11px] text-slate-400 uppercase">Sponsored</div>
-            <div class="text-xl font-bold text-emerald-400 mt-0.5">` + leg.sponsoredCount + `</div>
+            <div class="text-xl font-bold text-emerald-400 mt-0.5">${leg.sponsoredCount}</div>
           </div>
           <div class="bg-slate-800/50 border border-slate-700/70 rounded-lg p-3">
             <div class="text-[11px] text-slate-400 uppercase">Cosponsored</div>
-            <div class="text-xl font-bold text-blue-400 mt-0.5">` + leg.cosponsoredCount + `</div>
+            <div class="text-xl font-bold text-blue-400 mt-0.5">${leg.cosponsoredCount}</div>
           </div>
           <div class="bg-slate-800/50 border border-slate-700/70 rounded-lg p-3">
             <div class="text-[11px] text-slate-400 uppercase">Pro-Taiwan Votes</div>
-            <div class="text-xl font-bold text-white mt-0.5">` + yea + ` Yea / ` + nay + ` Nay</div>
+            <div class="text-xl font-bold text-white mt-0.5">${yea} Yea / ${nay} Nay</div>
           </div>
           <div class="bg-slate-800/50 border border-slate-700/70 rounded-lg p-3">
             <div class="text-[11px] text-slate-400 uppercase">Taiwan Caucus</div>
-            <div class="text-base font-bold text-slate-200 mt-1">` + escapeHtml(leg.caucusStatus || 'No') + `</div>
+            <div class="text-base font-bold text-slate-200 mt-1">${escapeHtml(leg.caucusStatus || 'No')}</div>
           </div>
         </div>
 
-        ` + (sponsored.length > 0 ? `
+        ${sponsored.length > 0 ? `
           <div>
-            <h3 class="text-xs font-semibold uppercase tracking-wider text-emerald-400 mb-2">Primary Sponsored Bills (` + sponsored.length + `)</h3>
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-emerald-400 mb-2">Primary Sponsored Bills (${sponsored.length})</h3>
             <div class="space-y-2">
-              ` + sponsored.map(b => `
-                <div onclick="openBillModal('` + escapeJsArg(b.id) + `')" class="cursor-pointer p-3 rounded-lg bg-slate-800/60 hover:bg-slate-800 border border-slate-700 flex items-center justify-between gap-3 transition">
+              ${sponsored.map(b => `
+                <div onclick="openBillModal('${escapeJsArg(b.id)}')" class="cursor-pointer p-3 rounded-lg bg-slate-800/60 hover:bg-slate-800 border border-slate-700 flex items-center justify-between gap-3 transition">
                   <div>
-                    <div class="font-semibold text-white text-xs">` + escapeHtml(b.billNumber) + ` — ` + escapeHtml(b.title) + `</div>
-                    <div class="text-[11px] text-slate-400 mt-0.5">` + escapeHtml(b.stage.label) + ` · ` + b.cosponsorCount + ` cosponsors</div>
+                    <div class="font-semibold text-white text-xs">${escapeHtml(b.billNumber)} — ${escapeHtml(b.title)}</div>
+                    <div class="text-[11px] text-slate-400 mt-0.5">${escapeHtml(b.stage.label)} · ${b.cosponsorCount} cosponsors</div>
                   </div>
                   <span class="text-xs text-blue-400 shrink-0">View →</span>
                 </div>
-              `).join('') + `
+              `).join('')}
             </div>
           </div>
-        ` : '') + `
+        ` : ''}
 
         <div class="bg-amber-500/5 border border-amber-500/20 rounded-lg p-4">
-          <div class="text-xs font-semibold uppercase tracking-wider text-amber-300 mb-1">Advocacy Ask: Priority ` + escapeHtml(leg.chamber) + ` Legislation</div>
-          <p class="text-xs text-slate-400 mb-3">Key bills in ` + escapeHtml(leg.displayName) + `'s chamber to request cosponsorship or floor support:</p>
+          <div class="text-xs font-semibold uppercase tracking-wider text-amber-300 mb-1">Advocacy Ask: Priority ${escapeHtml(leg.chamber)} Legislation</div>
+          <p class="text-xs text-slate-400 mb-3">Key bills in ${escapeHtml(leg.displayName)}'s chamber to request cosponsorship or floor support:</p>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            ` + opportunities.map(b => `
-              <div onclick="openBillModal('` + escapeJsArg(b.id) + `')" class="cursor-pointer p-2.5 rounded-lg bg-slate-900/80 hover:bg-slate-800 border border-slate-700/70 transition">
+            ${opportunities.map(b => `
+              <div onclick="openBillModal('${escapeJsArg(b.id)}')" class="cursor-pointer p-2.5 rounded-lg bg-slate-900/80 hover:bg-slate-800 border border-slate-700/70 transition">
                 <div class="flex items-center justify-between">
-                  <span class="font-semibold text-xs text-amber-300">` + escapeHtml(b.shortNumber) + `</span>
-                  <span class="text-[11px] text-slate-400">` + b.cosponsorCount + ` cosponsors</span>
+                  <span class="font-semibold text-xs text-amber-300">${escapeHtml(b.shortNumber)}</span>
+                  <span class="text-[11px] text-slate-400">${b.cosponsorCount} cosponsors</span>
                 </div>
-                <div class="text-xs text-slate-200 truncate mt-0.5">` + escapeHtml(b.cleanTitle) + `</div>
+                <div class="text-xs text-slate-200 truncate mt-0.5">${escapeHtml(b.cleanTitle)}</div>
               </div>
-            `).join('') + `
+            `).join('')}
           </div>
         </div>
       </div>
@@ -1689,7 +1704,7 @@ window.addEventListener('DOMContentLoaded', function() {
       b.dateIntroduced, b.daysPending, b.latestActionDate, b.latestAction, b.link
     ]);
     const csv = [headers, ...rows]
-      .map(r => r.map(v => '"' + String(v ?? '').replace(/"/g, '""') + '"').join(','))
+      .map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','))
       .join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -1699,7 +1714,7 @@ window.addEventListener('DOMContentLoaded', function() {
     a.click();
   };
   window.render = function() {
-    const app = document.getElementById('app');
+    const app = document.getElementById("app");
     if (!app) return;
     if (state.initialLoading) {
       app.innerHTML = '<div class="bg-slate-900 border border-slate-800 rounded-2xl p-12 text-center text-slate-300 font-medium">Loading live Congressional Taiwan Support Tracker data...</div>';
@@ -1713,15 +1728,15 @@ window.addEventListener('DOMContentLoaded', function() {
 
     const scopedBills = getCongressScopedBills();
     const meta = computeCongressMetadata(d.bills, state.congressFilter);
-    document.title = meta.congressOrd + ' Congressional Taiwan Support Tracker';
+    document.title = `${meta.congressOrd} Congressional Taiwan Support Tracker`;
 
-    const senateCount = scopedBills.filter(b => b.chamber === 'Senate').length;
-    const houseCount = scopedBills.filter(b => b.chamber === 'House').length;
-    const enactedCount = scopedBills.filter(b => b.stage.key === 'enacted').length;
-    const passedFirst = scopedBills.filter(b => b.stage.key === 'passed_chamber').length;
+    const senateCount = scopedBills.filter(b => b.chamber === "Senate").length;
+    const houseCount = scopedBills.filter(b => b.chamber === "House").length;
+    const enactedCount = scopedBills.filter(b => b.stage.key === "enacted").length;
+    const passedFirst = scopedBills.filter(b => b.stage.key === "passed_chamber").length;
 
-    const caucusCoChairs = d.legislators.filter(l => l.caucusStatus === 'Co-Chair').length;
-    const caucusMembers = d.legislators.filter(l => l.caucusStatus === 'Member').length;
+    const caucusCoChairs = d.legislators.filter(l => l.caucusStatus === "Co-Chair").length;
+    const caucusMembers = d.legislators.filter(l => l.caucusStatus === "Member").length;
     const caucusTotal = caucusCoChairs + caucusMembers;
     const caucusPct = d.totalLegislators ? Math.round((caucusTotal / d.totalLegislators) * 100) : 0;
 
@@ -1739,14 +1754,14 @@ window.addEventListener('DOMContentLoaded', function() {
       }
     });
 
-    const gradeA = d.legislators.filter(l => l.grade === 'A').length;
-    const gradeB = d.legislators.filter(l => l.grade === 'B').length;
+    const gradeA = d.legislators.filter(l => l.grade === "A").length;
+    const gradeB = d.legislators.filter(l => l.grade === "B").length;
 
-    const isAll = state.congressFilter === 'ALL';
+    const isAll = state.congressFilter === "ALL";
     const oldestC = meta.allCongresses.length ? meta.allCongresses[meta.allCongresses.length - 1] : meta.latestCongress;
-    const allYears = (1789 + (oldestC - 1) * 2) + '–' + (1789 + (meta.latestCongress - 1) * 2 + 1);
+    const allYears = `${1789 + (oldestC - 1) * 2}–${1789 + (meta.latestCongress - 1) * 2 + 1}`;
     const billsScopeShort = isAll && meta.allCongresses.length > 1
-      ? (ordinalSuffix(oldestC) + '–' + ordinalSuffix(meta.latestCongress))
+      ? `${ordinalSuffix(oldestC)}–${ordinalSuffix(meta.latestCongress)}`
       : meta.congressOrd;
     const billsScopeYears = isAll && meta.allCongresses.length > 1
       ? allYears
@@ -1756,7 +1771,6 @@ window.addEventListener('DOMContentLoaded', function() {
     d.bills.forEach(b => {
       if (b.congress) congCounts[b.congress] = (congCounts[b.congress] || 0) + 1;
     });
-
     app.innerHTML = `
       <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg">
         <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
@@ -1766,7 +1780,7 @@ window.addEventListener('DOMContentLoaded', function() {
                 <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
                 Live Legislative Tracker
               </span>
-              <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold font-mono bg-blue-500/15 text-blue-300 border border-blue-500/30">` + escapeHtml(meta.congressBanner) + `</span>
+              <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold font-mono bg-blue-500/15 text-blue-300 border border-blue-500/30">${escapeHtml(meta.congressBanner)}</span>
             </div>
             <h1 class="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">Congressional Taiwan Support Tracker</h1>
             <p class="text-xs sm:text-sm text-slate-400 mt-1">
@@ -1780,9 +1794,9 @@ window.addEventListener('DOMContentLoaded', function() {
               aria-label="Filter tracked Congress"
               class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-medium text-slate-200 focus:outline-none focus:border-blue-500"
             >
-              <option value="CURRENT" ` + (state.congressFilter === 'CURRENT' ? 'selected' : '') + `>Current: ` + escapeHtml(currentCongOrd) + ` (` + congressYears(meta.latestCongress) + `) · ` + (congCounts[meta.latestCongress] || 0) + `</option>
-              <option value="ALL" ` + (state.congressFilter === 'ALL' ? 'selected' : '') + `>All Congresses (` + allYears + `) · ` + d.bills.length + `</option>
-              ` + meta.allCongresses.map(c => `<option value="` + c + `" ` + (String(state.congressFilter) === String(c) ? 'selected' : '') + `>` + ordinalSuffix(c) + ` (` + congressYears(c) + `) · ` + (congCounts[c] || 0) + `</option>`).join('') + `
+              <option value="CURRENT" ${state.congressFilter === 'CURRENT' ? 'selected' : ''}>Current: ${escapeHtml(currentCongOrd)} (${congressYears(meta.latestCongress)}) · ${congCounts[meta.latestCongress] || 0}</option>
+              <option value="ALL" ${state.congressFilter === 'ALL' ? 'selected' : ''}>All Congresses (${allYears}) · ${d.bills.length}</option>
+              ${meta.allCongresses.map(c => `<option value="${c}" ${String(state.congressFilter) === String(c) ? 'selected' : ''}>${ordinalSuffix(c)} (${congressYears(c)}) · ${congCounts[c] || 0}</option>`).join('')}
             </select>
             <button
               onclick="exportFilteredCsv()"
@@ -1796,54 +1810,53 @@ window.addEventListener('DOMContentLoaded', function() {
         <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 mt-5 pt-5 border-t border-slate-800">
           <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
             <div class="flex items-center justify-between gap-1 text-xs text-slate-400">
-              <span>` + escapeHtml(billsScopeShort) + ` Congress Bills</span>
-              <span class="text-[10px] font-mono text-slate-500">` + escapeHtml(billsScopeYears) + `</span>
+              <span>${escapeHtml(billsScopeShort)} Congress Bills</span>
+              <span class="text-[10px] font-mono text-slate-500">${escapeHtml(billsScopeYears)}</span>
             </div>
-            <div class="text-2xl font-extrabold text-white mt-0.5">` + scopedBills.length + `</div>
-            <div class="text-[11px] text-slate-500 mt-0.5">` + senateCount + ` Senate · ` + houseCount + ` House` + (!isAll && d.totalBills > scopedBills.length ? (' · ' + d.totalBills + ' archive') : '') + `</div>
+            <div class="text-2xl font-extrabold text-white mt-0.5">${scopedBills.length}</div>
+            <div class="text-[11px] text-slate-500 mt-0.5">${senateCount} Senate · ${houseCount} House${!isAll && d.totalBills > scopedBills.length ? ` · ${d.totalBills} archive` : ''}</div>
           </div>
           <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
-            <div class="text-xs text-slate-400">` + escapeHtml(billsScopeShort) + ` Enacted & Passed</div>
-            <div class="text-2xl font-extrabold text-emerald-400 mt-0.5">` + enactedCount + ` ` + (enactedCount === 1 ? 'Law' : 'Laws') + ` <span class="text-sm font-normal text-sky-400">+ ` + passedFirst + ` Passed 1st</span></div>
-            <div class="text-[11px] text-slate-500 mt-0.5">` + escapeHtml(meta.enactedSubtitle) + `</div>
+            <div class="text-xs text-slate-400">${escapeHtml(billsScopeShort)} Enacted & Passed</div>
+            <div class="text-2xl font-extrabold text-emerald-400 mt-0.5">${enactedCount} ${enactedCount === 1 ? 'Law' : 'Laws'} <span class="text-sm font-normal text-sky-400">+ ${passedFirst} Passed 1st</span></div>
+            <div class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(meta.enactedSubtitle)}</div>
           </div>
           <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
-            <div class="text-xs text-slate-400">` + escapeHtml(currentCongOrd) + ` Taiwan Caucus</div>
-            <div class="text-2xl font-extrabold text-purple-400 mt-0.5">` + caucusTotal + ` <span class="text-sm font-normal text-slate-400">(` + caucusPct + `%)</span></div>
-            <div class="text-[11px] text-slate-500 mt-0.5">` + caucusCoChairs + ` Co-Chairs · ` + caucusMembers + ` Members (sitting)</div>
+            <div class="text-xs text-slate-400">${escapeHtml(currentCongOrd)} Taiwan Caucus</div>
+            <div class="text-2xl font-extrabold text-purple-400 mt-0.5">${caucusTotal} <span class="text-sm font-normal text-slate-400">(${caucusPct}%)</span></div>
+            <div class="text-[11px] text-slate-500 mt-0.5">${caucusCoChairs} Co-Chairs · ${caucusMembers} Members (sitting)</div>
           </div>
           <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
-            <div class="text-xs text-slate-400">` + escapeHtml(billsScopeShort) + ` Companion Pairs</div>
-            <div class="text-2xl font-extrabold text-indigo-400 mt-0.5">` + companionPairs + ` <span class="text-sm font-normal text-slate-400">pairs</span></div>
-            <div class="text-[11px] text-slate-500 mt-0.5">` + (companionPairs * 2) + ` matched Senate & House bills</div>
+            <div class="text-xs text-slate-400">${escapeHtml(billsScopeShort)} Companion Pairs</div>
+            <div class="text-2xl font-extrabold text-indigo-400 mt-0.5">${companionPairs} <span class="text-sm font-normal text-slate-400">pairs</span></div>
+            <div class="text-[11px] text-slate-500 mt-0.5">${companionPairs * 2} matched Senate & House bills</div>
           </div>
           <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3 col-span-2 sm:col-span-1">
-            <div class="text-xs text-slate-400">` + escapeHtml(currentCongOrd) + ` Sitting Roster</div>
-            <div class="text-2xl font-extrabold text-blue-400 mt-0.5">` + d.totalLegislators + ` <span class="text-xs font-normal text-slate-400">(` + (d.activeLegislatorsCount || 0) + ` active)</span></div>
-            <div class="text-[11px] text-slate-500 mt-0.5">` + gradeA + ` Grade A · ` + gradeB + ` Grade B (all-time score)</div>
+            <div class="text-xs text-slate-400">${escapeHtml(currentCongOrd)} Sitting Roster</div>
+            <div class="text-2xl font-extrabold text-blue-400 mt-0.5">${d.totalLegislators} <span class="text-xs font-normal text-slate-400">(${d.activeLegislatorsCount || 0} active)</span></div>
+            <div class="text-[11px] text-slate-500 mt-0.5">${gradeA} Grade A · ${gradeB} Grade B (all-time score)</div>
           </div>
         </div>
       </div>
-
       <div class="flex flex-wrap items-center gap-2 border-b border-slate-800 pb-3">
-        ` + [
-          { id: 'explorer', label: 'Bill Explorer (' + scopedBills.length + ')' },
-          { id: 'companions', label: 'Bicameral Companion Pairs (' + companionPairs + ')' },
-          { id: 'legislators', label: 'Legislator Scorecard & Lookup (' + d.totalLegislators + ')' },
+        ${[
+          { id: 'explorer', label: `Bill Explorer (${scopedBills.length})` },
+          { id: 'companions', label: `Bicameral Companion Pairs (${companionPairs})` },
+          { id: 'legislators', label: `Legislator Scorecard & Lookup (${d.totalLegislators})` },
           { id: 'dashboard', label: 'Analytics & Pipeline Dashboard' }
         ].map(t => `
           <button
-            onclick="state.activeTab = '` + t.id + `'; render();"
-            class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition ` + (state.activeTab === t.id ? 'bg-blue-600 text-white shadow' : 'bg-slate-900 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800') + `"
-          >` + escapeHtml(t.label) + `</button>
-        `).join('') + `
+            onclick="state.activeTab = '${t.id}'; render();"
+            class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition ${state.activeTab === t.id ? 'bg-blue-600 text-white shadow' : 'bg-slate-900 text-slate-400 hover:text-white hover:bg-slate-800 border border-slate-800'}"
+          >${escapeHtml(t.label)}</button>
+        `).join('')}
       </div>
 
       <div>
-        ` + (state.activeTab === 'explorer' ? renderExplorerTab() : '') + `
-        ` + (state.activeTab === 'companions' ? renderCompanionsTab() : '') + `
-        ` + (state.activeTab === 'legislators' ? renderLegislatorsTab() : '') + `
-        ` + (state.activeTab === 'dashboard' ? renderDashboardTab() : '') + `
+        ${state.activeTab === 'explorer' ? renderExplorerTab() : ''}
+        ${state.activeTab === 'companions' ? renderCompanionsTab() : ''}
+        ${state.activeTab === 'legislators' ? renderLegislatorsTab() : ''}
+        ${state.activeTab === 'dashboard' ? renderDashboardTab() : ''}
       </div>
     `;
   };
