@@ -52,7 +52,8 @@
 
     function classifyStage(a) {
       const s = String(a || "");
-      if (/Became Public Law/i.test(s)) return { key: "enacted", label: "Enacted (Public Law)", step: 4 };
+      if (/Became Public Law/i.test(s)) return { key: "enacted", label: "Enacted (Public Law)", step: 5 };
+      if (/Cleared for White House|Presented to President/i.test(s)) return { key: "to_president", label: "Presented to President", step: 4 };
       if (/Received in the Senate|Received in the House|Held at the desk|Passed Senate|Passed House/i.test(s)) return { key: "passed_chamber", label: "Passed 1st Chamber / Desk", step: 3 };
       if (/Placed on Senate Legislative Calendar|Ordered to be Reported|Calendar No\./i.test(s)) return { key: "calendar", label: "Committee Reported / Calendar", step: 2 };
       return { key: "committee", label: "In Committee", step: 1 };
@@ -257,6 +258,7 @@
 
     const STAGE_BADGES = {
       enacted: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+      to_president: 'bg-orange-500/15 text-orange-300 border-orange-500/30',
       passed_chamber: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
       calendar: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
       committee: 'bg-slate-700/50 text-slate-300 border-slate-600/50'
@@ -362,7 +364,8 @@
         { step: 1, label: 'Introduced & In Committee' },
         { step: 2, label: 'Committee Reported / Calendar' },
         { step: 3, label: 'Passed 1st Chamber / Desk' },
-        { step: 4, label: 'Enacted (Public Law)' }
+        { step: 4, label: 'Presented to President' },
+        { step: 5, label: 'Enacted (Public Law)' }
       ];
 
       const totalSupporters = bill.totalR + bill.totalD;
@@ -387,13 +390,13 @@
           <!-- Legislative Progress Stepper -->
           <div class="bg-slate-800/50 border border-slate-700/70 rounded-lg p-4">
             <div class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">Legislative Progress Pipeline</div>
-            <div class="grid grid-cols-4 gap-2">
+            <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
               ${steps.map(s => {
                 const active = bill.stage.step >= s.step;
                 const current = bill.stage.step === s.step;
                 return `
                   <div class="flex flex-col">
-                    <div class="h-2 rounded-full mb-2 ${active ? (bill.stage.step === 4 ? 'bg-emerald-500' : 'bg-blue-500') : 'bg-slate-700'}"></div>
+                    <div class="h-2 rounded-full mb-2 ${active ? (bill.stage.step === 5 ? 'bg-emerald-500' : (bill.stage.step === 4 ? 'bg-orange-500' : 'bg-blue-500')) : 'bg-slate-700'}"></div>
                     <span class="text-xs ${current ? 'text-white font-semibold' : (active ? 'text-slate-300' : 'text-slate-500')}">${s.step}. ${escapeHtml(s.label)}</span>
                   </div>
                 `;
@@ -639,6 +642,7 @@
                 <select onchange="state.stageFilter = this.value; render();" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-200">
                   <option value="ALL" ${state.stageFilter === 'ALL' ? 'selected' : ''}>All Stages</option>
                   <option value="enacted" ${state.stageFilter === 'enacted' ? 'selected' : ''}>Enacted (Public Law)</option>
+                  <option value="to_president" ${state.stageFilter === 'to_president' ? 'selected' : ''}>Presented to President</option>
                   <option value="passed_chamber" ${state.stageFilter === 'passed_chamber' ? 'selected' : ''}>Passed 1st Chamber / Desk</option>
                   <option value="calendar" ${state.stageFilter === 'calendar' ? 'selected' : ''}>Calendar / Reported</option>
                   <option value="committee" ${state.stageFilter === 'committee' ? 'selected' : ''}>In Committee</option>
@@ -943,6 +947,7 @@ function renderLegislatorRows(legs) {
         { key: 'committee', label: 'In Committee', color: 'bg-slate-500' },
         { key: 'calendar', label: 'Committee Reported / Senate Calendar', color: 'bg-amber-500' },
         { key: 'passed_chamber', label: 'Passed 1st Chamber / Held at Desk', color: 'bg-sky-500' },
+        { key: 'to_president', label: 'Presented to President', color: 'bg-orange-500' },
         { key: 'enacted', label: 'Enacted (Public Law)', color: 'bg-emerald-500' }
       ];
 
@@ -1067,6 +1072,11 @@ function renderLegislatorRows(legs) {
         return;
       }
 
+      const toPresidentBills = d.bills.filter(b => b.stage.key === 'to_president');
+      const toPresidentCount = toPresidentBills.length;
+      const toPresidentSubtitle = toPresidentCount > 0
+        ? toPresidentBills.slice(0, 3).map(b => b.shortNumber).join(' · ') + (toPresidentCount > 3 ? ` (+${toPresidentCount - 3} more)` : '')
+        : 'None awaiting signature';
       const passedFirst = d.bills.filter(b => b.stage.key === 'passed_chamber').length;
 
       app.innerHTML = `
@@ -1113,7 +1123,7 @@ function renderLegislatorRows(legs) {
           ${state.syncStatusMsg ? `<div class="mt-2.5 text-xs text-emerald-400 font-mono">${escapeHtml(state.syncStatusMsg)}</div>` : ''}
 
           <!-- KPI Strip -->
-          <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 mt-5 pt-5 border-t border-slate-800">
+          <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mt-5 pt-5 border-t border-slate-800">
             <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
               <div class="text-xs text-slate-400">Tracked Taiwan Bills</div>
               <div class="text-2xl font-extrabold text-white mt-0.5">${d.totalBills}</div>
@@ -1123,6 +1133,15 @@ function renderLegislatorRows(legs) {
               <div class="text-xs text-slate-400">Enacted / Advanced</div>
               <div class="text-2xl font-extrabold text-emerald-400 mt-0.5">${d.enactedCount} Law <span class="text-sm font-normal text-sky-400">+ ${passedFirst} Passed 1st</span></div>
               <div class="text-[11px] text-slate-500 mt-0.5">PL 119-60 (S.1071) & PL 119-45 (H.R.1512)</div>
+            </div>
+            <div
+              onclick="state.stageFilter = 'to_president'; state.activeTab = 'explorer'; render();"
+              title="Click to filter bills presented to the President"
+              class="cursor-pointer transition bg-slate-950/60 border rounded-xl p-3 ${toPresidentCount > 0 ? 'border-orange-500/35 hover:border-orange-400/60' : 'border-slate-800/80 hover:border-slate-700'} ${state.activeTab === 'explorer' && state.stageFilter === 'to_president' ? 'ring-1 ring-orange-400/70' : ''}"
+            >
+              <div class="text-xs text-slate-400">Presented to President</div>
+              <div class="text-2xl font-extrabold text-orange-400 mt-0.5">${toPresidentCount} <span class="text-sm font-normal text-slate-400">${toPresidentCount === 1 ? 'Bill' : 'Bills'}</span></div>
+              <div class="text-[11px] text-slate-500 mt-0.5 truncate" title="${escapeHtml(toPresidentSubtitle)}">${escapeHtml(toPresidentSubtitle)}</div>
             </div>
             <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
               <div class="text-xs text-slate-400">Bipartisan Bills</div>
@@ -1134,7 +1153,7 @@ function renderLegislatorRows(legs) {
               <div class="text-2xl font-extrabold text-indigo-400 mt-0.5">${d.companionPairsCount} <span class="text-sm font-normal text-slate-400">pairs</span></div>
               <div class="text-[11px] text-slate-500 mt-0.5">${d.companionPairsCount * 2} bicameral linked bills</div>
             </div>
-            <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3 col-span-2 sm:col-span-1">
+            <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
               <div class="text-xs text-slate-400">Congress Roster</div>
               <div class="text-2xl font-extrabold text-blue-400 mt-0.5">${d.totalLegislators} <span class="text-xs font-normal text-slate-400">(${d.activeLegislatorsCount || 253} active)</span></div>
               <div class="text-[11px] text-slate-500 mt-0.5">Full House & Senate lookup</div>

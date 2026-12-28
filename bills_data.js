@@ -1,6 +1,7 @@
 // Live Congressional Taiwan Support Tracker Integration, Dynamic Congress Auto-Updater & Address Lookup
 window.addEventListener('DOMContentLoaded', function() {
   if (typeof state === 'undefined') return;
+  if (typeof STAGE_BADGES !== 'undefined') STAGE_BADGES.to_president = 'bg-orange-500/15 text-orange-300 border-orange-500/30';
 
   const TRACKER_SHEET_ID = '1mdaAJWzUlD_beW-wg3Ag0_bNQaTie77te79jf11zzY4';
 
@@ -105,12 +106,19 @@ window.addEventListener('DOMContentLoaded', function() {
     const a = String(action || '');
     const t = String(title || '');
     if (/\bPublic Law\b|\bBecame Law\b|\bSigned by President\b/i.test(a) || /\(P\.L\.\s*\d+-\d+\)/i.test(t)) {
-      return { key: 'enacted', label: 'Enacted (Public Law)', step: 4 };
+      return { key: 'enacted', label: 'Enacted (Public Law)', step: 5 };
     }
     const notFailed = !/Failed|Committee Agreed|veto message|indefin[ei]tely postponed/i.test(a);
     if (
       notFailed &&
-      /Received in the Senate|Received in the House|Held at the desk|Passed Senate|Passed House|Measure passed (?:House|Senate)|Motion to reconsider laid on the table|Resolution agreed to in (?:Senate|House)|considered, and agreed to|ordered measure printed as passed|Message on (?:Senate|House) action|Cleared for White House|Presented to President/i.test(a)
+      !/\bVetoed\b|\bPocket Vetoed\b/i.test(a) &&
+      /Cleared for White House|Presented to President/i.test(a)
+    ) {
+      return { key: 'to_president', label: 'Presented to President', step: 4 };
+    }
+    if (
+      notFailed &&
+      /Received in the Senate|Received in the House|Held at the desk|Passed Senate|Passed House|Measure passed (?:House|Senate)|Motion to reconsider laid on the table|Resolution agreed to in (?:Senate|House)|considered, and agreed to|ordered measure printed as passed|Message on (?:Senate|House) action/i.test(a)
     ) {
       return { key: 'passed_chamber', label: 'Passed 1st Chamber / Desk', step: 3 };
     }
@@ -1085,6 +1093,7 @@ window.addEventListener('DOMContentLoaded', function() {
               <select onchange="state.stageFilter = this.value; state.billsDisplayLimit = 60; render();" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-200">
                 <option value="ALL" ${state.stageFilter === 'ALL' ? 'selected' : ''}>All Stages</option>
                 <option value="enacted" ${state.stageFilter === 'enacted' ? 'selected' : ''}>Enacted (Public Law)</option>
+                <option value="to_president" ${state.stageFilter === 'to_president' ? 'selected' : ''}>Presented to President</option>
                 <option value="passed_chamber" ${state.stageFilter === 'passed_chamber' ? 'selected' : ''}>Passed 1st Chamber</option>
                 <option value="calendar" ${state.stageFilter === 'calendar' ? 'selected' : ''}>Calendar / Reported</option>
                 <option value="committee" ${state.stageFilter === 'committee' ? 'selected' : ''}>In Committee</option>
@@ -1364,6 +1373,7 @@ window.addEventListener('DOMContentLoaded', function() {
       { key: 'committee', label: 'In Committee', color: 'bg-slate-500' },
       { key: 'calendar', label: 'Committee Reported / Senate Calendar', color: 'bg-amber-500' },
       { key: 'passed_chamber', label: 'Passed 1st Chamber / Held at Desk', color: 'bg-sky-500' },
+      { key: 'to_president', label: 'Presented to President', color: 'bg-orange-500' },
       { key: 'enacted', label: 'Enacted (Public Law)', color: 'bg-emerald-500' }
     ];
 
@@ -1498,7 +1508,8 @@ window.addEventListener('DOMContentLoaded', function() {
       { step: 1, label: 'Introduced & In Committee' },
       { step: 2, label: 'Committee Reported / Calendar' },
       { step: 3, label: 'Passed 1st Chamber / Desk' },
-      { step: 4, label: 'Enacted (Public Law)' }
+      { step: 4, label: 'Presented to President' },
+      { step: 5, label: 'Enacted (Public Law)' }
     ];
 
     content.innerHTML = `
@@ -1518,13 +1529,13 @@ window.addEventListener('DOMContentLoaded', function() {
       <div class="p-6 overflow-y-auto custom-scroll space-y-5 text-sm">
         <div class="bg-slate-800/50 border border-slate-700/70 rounded-lg p-4">
           <div class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">Legislative Progress Pipeline</div>
-          <div class="grid grid-cols-4 gap-2">
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
             ${steps.map(s => {
               const active = bill.stage.step >= s.step;
               const current = bill.stage.step === s.step;
               return `
                 <div class="flex flex-col">
-                  <div class="h-2 rounded-full mb-2 ${active ? (bill.stage.step === 4 ? 'bg-emerald-500' : 'bg-blue-500') : 'bg-slate-700'}"></div>
+                  <div class="h-2 rounded-full mb-2 ${active ? (bill.stage.step === 5 ? 'bg-emerald-500' : (bill.stage.step === 4 ? 'bg-orange-500' : 'bg-blue-500')) : 'bg-slate-700'}"></div>
                   <span class="text-xs ${current ? 'text-white font-semibold' : (active ? 'text-slate-300' : 'text-slate-500')}">${s.step}. ${escapeHtml(s.label)}</span>
                 </div>
               `;
@@ -1733,6 +1744,8 @@ window.addEventListener('DOMContentLoaded', function() {
     const senateCount = scopedBills.filter(b => b.chamber === "Senate").length;
     const houseCount = scopedBills.filter(b => b.chamber === "House").length;
     const enactedCount = scopedBills.filter(b => b.stage.key === "enacted").length;
+    const toPresidentBills = scopedBills.filter(b => b.stage.key === "to_president");
+    const toPresidentCount = toPresidentBills.length;
     const passedFirst = scopedBills.filter(b => b.stage.key === "passed_chamber").length;
 
     const caucusCoChairs = d.legislators.filter(l => l.caucusStatus === "Co-Chair").length;
@@ -1767,6 +1780,11 @@ window.addEventListener('DOMContentLoaded', function() {
       ? allYears
       : congressYears(meta.activeCongress);
     const currentCongOrd = ordinalSuffix(meta.latestCongress);
+    let toPresidentSubtitle = 'None awaiting signature';
+    if (toPresidentCount > 0) {
+      toPresidentSubtitle = toPresidentBills.slice(0, 3).map(b => isAll ? b.billNumber : b.shortNumber).join(' · ');
+      if (toPresidentCount > 3) toPresidentSubtitle += ` (+${toPresidentCount - 3} more)`;
+    }
     const congCounts = {};
     d.bills.forEach(b => {
       if (b.congress) congCounts[b.congress] = (congCounts[b.congress] || 0) + 1;
@@ -1807,7 +1825,7 @@ window.addEventListener('DOMContentLoaded', function() {
           </div>
         </div>
 
-        <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 mt-5 pt-5 border-t border-slate-800">
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mt-5 pt-5 border-t border-slate-800">
           <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
             <div class="flex items-center justify-between gap-1 text-xs text-slate-400">
               <span>${escapeHtml(billsScopeShort)} Congress Bills</span>
@@ -1821,6 +1839,15 @@ window.addEventListener('DOMContentLoaded', function() {
             <div class="text-2xl font-extrabold text-emerald-400 mt-0.5">${enactedCount} ${enactedCount === 1 ? 'Law' : 'Laws'} <span class="text-sm font-normal text-sky-400">+ ${passedFirst} Passed 1st</span></div>
             <div class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(meta.enactedSubtitle)}</div>
           </div>
+          <div
+            onclick="state.stageFilter = 'to_president'; state.activeTab = 'explorer'; state.billsDisplayLimit = 60; render();"
+            title="Click to filter bills presented to the President"
+            class="cursor-pointer transition bg-slate-950/60 border rounded-xl p-3 ${toPresidentCount > 0 ? 'border-orange-500/35 hover:border-orange-400/60' : 'border-slate-800/80 hover:border-slate-700'} ${state.activeTab === 'explorer' && state.stageFilter === 'to_president' ? 'ring-1 ring-orange-400/70' : ''}"
+          >
+            <div class="text-xs text-slate-400">Presented to President</div>
+            <div class="text-2xl font-extrabold text-orange-400 mt-0.5">${toPresidentCount} <span class="text-sm font-normal text-slate-400">${toPresidentCount === 1 ? 'Bill' : 'Bills'}</span></div>
+            <div class="text-[11px] text-slate-500 mt-0.5 truncate" title="${escapeHtml(toPresidentSubtitle)}">${escapeHtml(toPresidentSubtitle)}</div>
+          </div>
           <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
             <div class="text-xs text-slate-400">${escapeHtml(currentCongOrd)} Taiwan Caucus</div>
             <div class="text-2xl font-extrabold text-purple-400 mt-0.5">${caucusTotal} <span class="text-sm font-normal text-slate-400">(${caucusPct}%)</span></div>
@@ -1831,7 +1858,7 @@ window.addEventListener('DOMContentLoaded', function() {
             <div class="text-2xl font-extrabold text-indigo-400 mt-0.5">${companionPairs} <span class="text-sm font-normal text-slate-400">pairs</span></div>
             <div class="text-[11px] text-slate-500 mt-0.5">${companionPairs * 2} matched Senate & House bills</div>
           </div>
-          <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3 col-span-2 sm:col-span-1">
+          <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
             <div class="text-xs text-slate-400">${escapeHtml(currentCongOrd)} Sitting Roster</div>
             <div class="text-2xl font-extrabold text-blue-400 mt-0.5">${d.totalLegislators} <span class="text-xs font-normal text-slate-400">(${d.activeLegislatorsCount || 0} active)</span></div>
             <div class="text-[11px] text-slate-500 mt-0.5">${gradeA} Grade A · ${gradeB} Grade B (all-time score)</div>
